@@ -17,7 +17,9 @@
 
     <application
         android:allowBackup="false"
-        android:label="TV Launcher"
+        android:icon="@drawable/ic_launcher"
+        android:banner="@drawable/banner"
+        android:label="Pixel TV"
         android:theme="@style/AppTheme">
 
         <activity
@@ -34,7 +36,7 @@
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+                <category android:name="android.intent.category.LEANBOX_PLACEHOLDER" />
             </intent-filter>
         </activity>
     </application>
