@@ -243,12 +243,18 @@ class MainActivity : Activity() {
         buildUi()
         applyWallpaper()
         maybeAutoStart()
+        if (!prefs.getBoolean("setup_done", false)) startActivity(Intent(this, SetupActivity::class.java))
     }
 
     override fun onResume() {
         super.onResume()
         resumed = true
         refresh(false)
+        if (prefs.getBoolean("style_dirty", false)) {
+            prefs.edit().putBoolean("style_dirty", false).apply()
+            applyGlass()
+            refreshIcons()
+        }
         resetIdle()
     }
 
@@ -632,7 +638,7 @@ class MainActivity : Activity() {
             t.iv.scaleType = ImageView.ScaleType.CENTER_CROP
             t.iv.setPadding(0, 0, 0, 0)
             t.iv.setImageBitmap(custom)
-        } else if (item.banner != null) {
+        } else if (item.banner != null && prefs.getString("icon_style", "banners") == "banners") {
             t.iv.scaleType = ImageView.ScaleType.CENTER_CROP
             t.iv.setPadding(0, 0, 0, 0)
             t.iv.setImageDrawable(item.banner)
@@ -825,6 +831,7 @@ class MainActivity : Activity() {
     }
 
     private fun handleKey(code: Int): Boolean {
+        if (Remap.handle(this, code)) return true
         val name = keyName(code)
         if (name != null) {
             val pkg = prefs.getString("key_$name", null)
@@ -1406,7 +1413,9 @@ class MainActivity : Activity() {
             SRow("StandBy Mode", Color.rgb(255, 159, 10),
                 value = { if (prefs.getInt("idle_min", 3) > 0) "On" else "Off" },
                 onClick = { pushPage(standbyPage()) }),
-            SRow("Button Remap", Color.rgb(48, 176, 199), onClick = { pushPage(remapPage()) }),
+            SRow("Button Remap", Color.rgb(48, 176, 199), onClick = { startActivity(Intent(this, RemapActivity::class.java)) }),
+            SRow("Recent Apps", Color.rgb(255, 159, 10), onClick = { startActivity(Intent(this, RecentsActivity::class.java)) }),
+            SRow("Run Setup Again", Color.rgb(142, 142, 147), onClick = { startActivity(Intent(this, SetupActivity::class.java)) }),
             SRow("Auto-start App", Color.rgb(175, 82, 222),
                 value = { prefs.getString("autostart", null)?.let { labelFor(it) } ?: "None" },
                 onClick = {
@@ -1417,7 +1426,7 @@ class MainActivity : Activity() {
                         refreshSettings()
                     }
                 }),
-            SRow("About", Color.rgb(142, 142, 147), value = { "Pixel TV 1.2" })
+            SRow("About", Color.rgb(142, 142, 147), value = { "Pixel TV 1.3" })
         )
     })
 
@@ -1461,21 +1470,6 @@ class MainActivity : Activity() {
                     refreshSettings()
                 })
         )
-    })
-
-    private fun remapPage() = SPage("Button Remap", rows = {
-        keyNames.map { k ->
-            SRow("Button $k", Color.rgb(48, 176, 199),
-                value = { prefs.getString("key_$k", null)?.let { labelFor(it) } ?: "Not set" },
-                onClick = {
-                    pickAppMenu("Button $k opens") { pkg ->
-                        val e = prefs.edit()
-                        if (pkg == null) e.remove("key_$k") else e.putString("key_$k", pkg)
-                        e.apply()
-                        refreshSettings()
-                    }
-                })
-        }
     })
 
     private fun standbyPage() = SPage("StandBy Mode", header = { makePreview() }, rows = {
