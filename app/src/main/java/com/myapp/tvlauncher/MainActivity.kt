@@ -269,12 +269,6 @@ class MainActivity : Activity() {
         }
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (settingsLayer.visibility == View.VISIBLE) popPage()
-        else if (allMode) exitAll()
-    }
-
     // ---------------------------------------------------------------- UI building
 
     private fun roundOutline(r: Int): ViewOutlineProvider = object : ViewOutlineProvider() {
@@ -327,7 +321,6 @@ class MainActivity : Activity() {
         )
         root.addView(dim, FrameLayout.LayoutParams(-1, -1))
 
-        // blurred dark background that fades in with All apps
         allBg = ImageView(this)
         allBg.scaleType = ImageView.ScaleType.CENTER_CROP
         allBg.setBackgroundColor(Color.argb(110, 8, 8, 14))
@@ -335,7 +328,6 @@ class MainActivity : Activity() {
         allBg.alpha = 0f
         root.addView(allBg, FrameLayout.LayoutParams(-1, -1))
 
-        // All apps grid (sits under the dock, peeks out at the bottom on the home screen)
         allAppsRecycler = RecyclerView(this)
         allAppsRecycler.layoutManager = GridLayoutManager(this, MAX_FAVS)
         allAppsRecycler.clipToPadding = false
@@ -349,7 +341,6 @@ class MainActivity : Activity() {
         glp.topMargin = gridTopAll
         root.addView(allAppsRecycler, glp)
 
-        // top right pill: time + small settings icon
         topBar = LinearLayout(this)
         topBar.orientation = LinearLayout.HORIZONTAL
         topBar.gravity = Gravity.CENTER_VERTICAL
@@ -383,7 +374,6 @@ class MainActivity : Activity() {
         tlp.setMargins(0, dp(28), dp(48), 0)
         root.addView(topBar, tlp)
 
-        // glass dock with the 6 favourites
         dockHolder = FrameLayout(this)
         dockHolder.clipChildren = false
         val glassClip = FrameLayout(this)
@@ -407,7 +397,6 @@ class MainActivity : Activity() {
         caretView.translationY = -dp(28).toFloat()
         dockHolder.addView(caretView, FrameLayout.LayoutParams(dp(30), dp(15), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
 
-        // keep the blurred wallpaper aligned with the real wallpaper, also while the dock moves
         dockHolder.viewTreeObserver.addOnPreDrawListener {
             val a = IntArray(2)
             val b = IntArray(2)
@@ -425,7 +414,6 @@ class MainActivity : Activity() {
         root.addView(dockHolder, dlp)
         applyGlass()
 
-        // settings screen
         settingsLayer = FrameLayout(this)
         settingsLayer.visibility = View.GONE
         settingsLayer.isClickable = true
@@ -473,7 +461,6 @@ class MainActivity : Activity() {
         settingsLayer.addView(right, rlp)
         root.addView(settingsLayer, FrameLayout.LayoutParams(-1, -1))
 
-        // screensaver / StandBy overlay
         saverLayer = FrameLayout(this)
         saverLayer.visibility = View.GONE
         saverLayer.isClickable = true
@@ -803,12 +790,18 @@ class MainActivity : Activity() {
             return
         }
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        Ui.logLaunch(this, pkg)
+        logRecentLaunch(pkg)
         val src = currentFocus
         AppAnim.play(this, src, prefs) {
             if (allMode) exitAll()
             try { startActivity(i) } catch (e: Exception) { toast("Could not open the app") }
         }
+    }
+
+    private fun logRecentLaunch(pkg: String) {
+        val cur = (prefs.getString("recents", "") ?: "").split(",").filter { it.isNotEmpty() && it != pkg }.toMutableList()
+        cur.add(0, pkg)
+        prefs.edit().putString("recents", cur.take(20).joinToString(",")).apply()
     }
 
     private fun openAppInfo(pkg: String) {
@@ -914,7 +907,6 @@ class MainActivity : Activity() {
 
     private fun cancelAutoStart() = handler.removeCallbacks(autoRunnable)
 
-    // called by other windows (folder popup) so the idle timer does not fire while the user is active
     fun userActive() {
         cancelAutoStart()
         resetIdle()
@@ -1089,7 +1081,7 @@ class MainActivity : Activity() {
         resetIdle()
     }
 
-    // ---------------------------------------------------------------- popup menu (glass, near the tile)
+    // ---------------------------------------------------------------- popup menu
 
     private fun showMenu(title: String, items: List<MenuItem>, anchor: View? = null) {
         val d = Dialog(this)
@@ -1718,7 +1710,6 @@ class MainActivity : Activity() {
         allBg.setImageBitmap(bl)
     }
 
-    // cheap blur: shrink the wallpaper to a tiny bitmap and box-blur it, it gets scaled back up on screen
     private fun makeBlur(src: Bitmap): Bitmap {
         val w = 96
         val h = maxOf(1, src.height * w / src.width)
