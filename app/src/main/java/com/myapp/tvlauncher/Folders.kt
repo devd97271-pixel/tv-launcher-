@@ -9,9 +9,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -20,10 +22,13 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.view.Window
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -74,7 +79,6 @@ object Folders {
         save(ctx, list)
     }
 
-    // folderId == null means: take the app out of every folder
     fun move(ctx: Context, pkg: String, folderId: String?) {
         val list = load(ctx)
         for (f in list) f.apps.remove(pkg)
@@ -94,7 +98,6 @@ object Folders {
         save(ctx, list)
     }
 
-    // top-level grid: apps that are not in a folder + one tile per folder
     fun compose(ctx: Context, apps: List<AppItem>): List<AppItem> {
         val folders = load(ctx)
         val present = apps.map { it.pkg }.toSet()
@@ -118,6 +121,76 @@ object Folders {
 
 object FolderUi {
 
+    private fun roundOutlineProvider(r: Int): ViewOutlineProvider = object : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) {
+            outline.setRoundRect(0, 0, view.width, view.height, r.toFloat())
+        }
+    }
+
+    private fun glassMenu(act: Activity, title: String, items: List<MenuItem>) {
+        val d = Dialog(act)
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val card = LinearLayout(act)
+        card.orientation = LinearLayout.VERTICAL
+        val bg = GradientDrawable()
+        bg.cornerRadius = act.px(26).toFloat()
+        bg.setColor(Color.argb(242, 28, 30, 38))
+        bg.setStroke(act.px(1), Color.argb(80, 255, 255, 255))
+        card.background = bg
+        card.setPadding(act.px(12), act.px(16), act.px(12), act.px(12))
+        val t = TextView(act)
+        t.text = title
+        t.textSize = 20f
+        t.setTextColor(Color.argb(200, 255, 255, 255))
+        t.typeface = Typeface.DEFAULT_BOLD
+        t.setPadding(act.px(16), 0, act.px(16), act.px(10))
+        card.addView(t, LinearLayout.LayoutParams(-1, -2))
+        val list = LinearLayout(act)
+        list.orientation = LinearLayout.VERTICAL
+        var first: View? = null
+        for (mi in items) {
+            val row = TextView(act)
+            row.text = mi.text
+            row.textSize = 20f
+            val normal = if (mi.danger) Color.rgb(255, 105, 97) else Color.WHITE
+            row.setTextColor(normal)
+            row.setPadding(act.px(16), act.px(12), act.px(16), act.px(12))
+            row.isFocusable = true
+            row.isClickable = true
+            row.setOnFocusChangeListener { v, has ->
+                val tv = v as TextView
+                if (has) {
+                    val pill = GradientDrawable()
+                    pill.cornerRadius = act.px(16).toFloat()
+                    pill.setColor(Color.argb(245, 255, 255, 255))
+                    tv.background = pill
+                    tv.setTextColor(if (mi.danger) Color.rgb(200, 40, 30) else Color.rgb(20, 20, 24))
+                } else {
+                    tv.background = null
+                    tv.setTextColor(normal)
+                }
+            }
+            row.setOnClickListener {
+                d.dismiss()
+                mi.action()
+            }
+            val lp = LinearLayout.LayoutParams(-1, -2)
+            lp.bottomMargin = act.px(4)
+            list.addView(row, lp)
+            if (first == null) first = row
+        }
+        val sv = ScrollView(act)
+        sv.addView(list)
+        card.addView(sv, LinearLayout.LayoutParams(-1, -2))
+        d.setContentView(card)
+        d.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(act.px(440), ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        d.show()
+        first?.requestFocus()
+    }
+
     private fun tileSize(act: Activity): Pair<Int, Int> {
         val panelW = (act.resources.displayMetrics.widthPixels * 0.90f).toInt()
         val gap = act.px(10)
@@ -125,11 +198,15 @@ object FolderUi {
         return Pair(w, w * 6 / 10)
     }
 
-    private fun labelOf(act: Activity, pkg: String): String = try {
-        val pm = act.packageManager
-        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-    } catch (e: Exception) {
-        pkg
+    private fun labelOf(act: Activity, pkg: String): String {
+        val prefs = act.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+        prefs.getString("name_$pkg", null)?.takeIf { it.isNotBlank() }?.let { return it }
+        return try {
+            val pm = act.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+        } catch (e: Exception) {
+            pkg
+        }
     }
 
     private fun ring(act: Activity): GradientDrawable {
@@ -156,7 +233,6 @@ object FolderUi {
             .show()
     }
 
-    // folder tile in the All apps grid: glass tile with up to 6 mini icons
     fun bind(act: Activity, t: Tile, item: AppItem) {
         t.caption?.text = item.label
         val f = Folders.find(act, item.pkg.removePrefix("folder:"))
@@ -193,7 +269,6 @@ object FolderUi {
         t.iv.setImageBitmap(bmp)
     }
 
-    // long-press menu of a folder tile
     fun folderMenu(act: Activity, item: AppItem, onMove: () -> Unit, onChanged: () -> Unit): List<MenuItem> {
         val id = item.pkg.removePrefix("folder:")
         val m = ArrayList<MenuItem>()
@@ -212,7 +287,6 @@ object FolderUi {
         return m
     }
 
-    // adds "Move to ..." / "New Folder..." / "Remove from folder" to an app's long-press menu
     fun addAppItems(act: Activity, item: AppItem, m: MutableList<MenuItem>, onChanged: () -> Unit) {
         val folders = Folders.load(act)
         val current = folders.firstOrNull { item.pkg in it.apps }
@@ -338,7 +412,7 @@ object FolderUi {
         val launchable = Ui.apps(act).map { it.first }.toSet()
         val items = ArrayList<Pair<String, String>>()
         for (p in folder.apps) {
-            if (p in launchable) items.add(Pair(p, prefs.getString("name_$p", null) ?: labelOf(act, p)))
+            if (p in launchable) items.add(Pair(p, labelOf(act, p)))
         }
         if (items.isEmpty()) return
         val (tw, th) = tileSize(act)
