@@ -1,7 +1,5 @@
 package com.myapp.tvlauncher
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
 import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
@@ -20,7 +18,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
-// small pill at the top that shows the focused dock app
+internal fun Activity.px(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
 object Island {
     private val handler = Handler(Looper.getMainLooper())
     private var host: Activity? = null
@@ -95,7 +94,6 @@ object Island {
     }
 }
 
-// animation played over the launcher while an app starts
 object AppAnim {
     private val handler = Handler(Looper.getMainLooper())
 
@@ -192,7 +190,6 @@ object AppAnim {
     }
 }
 
-// extra rows for Settings -> Home Screen
 object ExtraPages {
     private val animNames = listOf("Zoom from icon", "Reveal from icon", "Fade", "Rise", "Pop")
     private val speedNames = listOf("Fast", "Normal", "Slow")
