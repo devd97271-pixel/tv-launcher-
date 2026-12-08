@@ -302,7 +302,9 @@ class MainActivity : Activity() {
     private fun ringDrawable(moving: Boolean): GradientDrawable {
         val g = GradientDrawable()
         g.cornerRadius = dp(16).toFloat()
-        g.setStroke(dp(3), if (moving) Color.rgb(255, 214, 10) else Color.WHITE)
+        if (moving || prefs.getBoolean("focus_outline", true)) {
+            g.setStroke(dp(prefs.getInt("outline_dp", 3)), if (moving) Color.rgb(255, 214, 10) else Color.WHITE)
+        }
         return g
     }
 
@@ -620,6 +622,7 @@ class MainActivity : Activity() {
             val mv = movingPkg != null && movingPkg == tagged
             v.foreground = if (has) ringDrawable(mv) else null
             cap?.animate()?.alpha(if (has) 1f else 0f)?.setDuration(120)?.start()
+            if (has && cap == null && !allMode) (view.tag as? AppItem)?.let { Island.show(this, it, nameOf(it)) }
         }
         v.setOnClickListener { view ->
             (view.tag as? AppItem)?.let { launchPackage(it.pkg) }
@@ -632,6 +635,10 @@ class MainActivity : Activity() {
     }
 
     private fun bindTile(t: Tile, item: AppItem) {
+        if (item.pkg.startsWith("folder:")) {
+            FolderUi.bind(this, t, item)
+            return
+        }
         t.caption?.text = nameOf(item)
         val custom = customIcon(item.pkg)
         if (custom != null) {
@@ -706,7 +713,7 @@ class MainActivity : Activity() {
         if (prefs.getString("favs", null) == null && list.isNotEmpty()) {
             prefs.edit().putString("favs", list.take(MAX_FAVS).joinToString(",") { it.pkg }).apply()
         }
-        gridAdapter.items = list
+        gridAdapter.items = Folders.compose(this, list)
         gridAdapter.notifyDataSetChanged()
         rebuildHome(null)
         if (allMode) {
@@ -785,6 +792,10 @@ class MainActivity : Activity() {
     }
 
     private fun launchPackage(pkg: String) {
+        if (pkg.startsWith("folder:")) {
+            FolderUi.open(this, pkg) { refresh(true) }
+            return
+        }
         val pm = packageManager
         val i = pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg)
         if (i == null) {
@@ -792,8 +803,12 @@ class MainActivity : Activity() {
             return
         }
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (allMode) exitAll()
-        try { startActivity(i) } catch (e: Exception) { toast("Could not open the app") }
+        Ui.logLaunch(this, pkg)
+        val src = currentFocus
+        AppAnim.play(this, src, prefs) {
+            if (allMode) exitAll()
+            try { startActivity(i) } catch (e: Exception) { toast("Could not open the app") }
+        }
     }
 
     private fun openAppInfo(pkg: String) {
@@ -898,6 +913,12 @@ class MainActivity : Activity() {
     }
 
     private fun cancelAutoStart() = handler.removeCallbacks(autoRunnable)
+
+    // called by other windows (folder popup) so the idle timer does not fire while the user is active
+    fun userActive() {
+        cancelAutoStart()
+        resetIdle()
+    }
 
     // ---------------------------------------------------------------- StandBy / screensaver
 
@@ -1167,6 +1188,10 @@ class MainActivity : Activity() {
     }
 
     private fun showOptions(item: AppItem) {
+        if (item.pkg.startsWith("folder:")) {
+            showMenu(nameOf(item), FolderUi.folderMenu(this, item, { startMove(item) }, { refresh(true) }), currentFocus)
+            return
+        }
         val inFav = item.pkg in favPkgs()
         val isAuto = prefs.getString("autostart", null) == item.pkg
         val m = ArrayList<MenuItem>()
@@ -1180,6 +1205,7 @@ class MainActivity : Activity() {
         } else {
             m.add(MenuItem("Add to Favourites") { addFavourite(item) })
         }
+        FolderUi.addAppItems(this, item, m) { refresh(true) }
         m.add(MenuItem("Rename") { showRename(item) })
         m.add(MenuItem("Choose custom icon") { pickImage(REQ_ICON, item.pkg) })
         m.add(MenuItem("Reset icon and name") {
@@ -1426,7 +1452,7 @@ class MainActivity : Activity() {
                         refreshSettings()
                     }
                 }),
-            SRow("About", Color.rgb(142, 142, 147), value = { "Pixel TV 1.3" })
+            SRow("About", Color.rgb(142, 142, 147), value = { "Pixel TV 1.4" })
         )
     })
 
@@ -1469,7 +1495,7 @@ class MainActivity : Activity() {
                     toast("Hidden apps restored")
                     refreshSettings()
                 })
-        )
+        ) + ExtraPages.homeRows(prefs, { t, m -> showMenu(t, m) }, { refreshSettings() }, { refreshIcons() })
     })
 
     private fun standbyPage() = SPage("StandBy Mode", header = { makePreview() }, rows = {
