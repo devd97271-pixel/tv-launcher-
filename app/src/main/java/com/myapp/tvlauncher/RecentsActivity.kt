@@ -2,10 +2,7 @@ package com.myapp.tvlauncher
 
 import android.app.Activity
 import android.app.ActivityManager
-import android.app.AppOpsManager
-import android.app.usage.UsageStatsManager
 import android.content.Context
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -14,7 +11,6 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -23,7 +19,6 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 
 class RecentsActivity : Activity() {
 
@@ -32,9 +27,18 @@ class RecentsActivity : Activity() {
     private lateinit var ramFill: View
     private val handler = Handler(Looper.getMainLooper())
 
+    // card size: 0 small, 1 medium (default), 2 large
+    private fun cardW(): Int {
+        val v = getSharedPreferences("launcher", Context.MODE_PRIVATE).getInt("recents_card", 1)
+        return if (v == 0) px(220) else if (v == 2) px(340) else px(280)
+    }
+
+    private fun cardH(): Int = cardW() * 9 / 16
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setBackgroundDrawable(ColorDrawable(Color.argb(232, 8, 8, 14)))
+        val prefs = getSharedPreferences("launcher", Context.MODE_PRIVATE)
         val root = FrameLayout(this)
         root.clipChildren = false
 
@@ -74,6 +78,7 @@ class RecentsActivity : Activity() {
         val bl = LinearLayout.LayoutParams(px(220), px(6))
         bl.topMargin = px(6)
         pill.addView(bar, bl)
+        pill.visibility = if (prefs.getBoolean("recents_ram", true)) View.VISIBLE else View.GONE
         val pl = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
         pl.setMargins(0, px(34), px(60), 0)
         root.addView(pill, pl)
@@ -91,7 +96,7 @@ class RecentsActivity : Activity() {
         root.addView(hsv, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
 
         val hint = TextView(this)
-        hint.text = "Press Up on an app to close it"
+        hint.text = "Press Up (or long-press) on an app to close it"
         hint.textSize = 15f
         hint.setTextColor(Color.argb(160, 255, 255, 255))
         val hl = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
@@ -105,27 +110,6 @@ class RecentsActivity : Activity() {
         super.onResume()
         updateRam()
         buildCards()
-    }
-
-    private fun hasUsageAccess(): Boolean {
-        val ops = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-        val mode = ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), packageName)
-        return mode == AppOpsManager.MODE_ALLOWED
-    }
-
-    private fun recentPackages(): List<String> {
-        val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val now = System.currentTimeMillis()
-        val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 24L * 60 * 60 * 1000, now)
-            ?: return emptyList()
-        val launchable = Ui.apps(this).map { it.first }.toSet()
-        val sp = getSharedPreferences("launcher", Context.MODE_PRIVATE)
-        return stats
-            .filter { it.lastTimeUsed > 0 && it.packageName in launchable && it.lastTimeUsed > sp.getLong("closed_${it.packageName}", 0L) }
-            .sortedByDescending { it.lastTimeUsed }
-            .map { it.packageName }
-            .distinct()
-            .take(10)
     }
 
     private fun updateRam() {
@@ -143,15 +127,11 @@ class RecentsActivity : Activity() {
 
     private fun buildCards() {
         row.removeAllViews()
-        if (!hasUsageAccess()) {
-            showNoAccess()
-            return
-        }
-        val pkgs = recentPackages()
+        val pkgs = RecentLog.apps(this)
         if (pkgs.isEmpty()) {
             val t = TextView(this)
-            t.text = "No recent apps"
-            t.textSize = 22f
+            t.text = "No recent apps yet. Apps you open from Pixel TV show up here."
+            t.textSize = 20f
             t.setTextColor(Color.argb(200, 255, 255, 255))
             row.addView(t)
             return
@@ -159,28 +139,6 @@ class RecentsActivity : Activity() {
         for (pkg in pkgs) row.addView(makeCard(pkg))
         row.addView(makeCloseAll())
         row.post { row.getChildAt(0)?.requestFocus() }
-    }
-
-    private fun showNoAccess() {
-        val box = LinearLayout(this)
-        box.orientation = LinearLayout.VERTICAL
-        val t = TextView(this)
-        t.text = "Allow Usage access so Recent Apps can see which apps you used."
-        t.textSize = 18f
-        t.setTextColor(Color.WHITE)
-        t.gravity = Gravity.CENTER
-        val tl = LinearLayout.LayoutParams(-1, -2)
-        tl.bottomMargin = px(16)
-        box.addView(t, tl)
-        box.addView(optionRow(this, "Open Usage access settings", "Choose Pixel TV and turn it on", null, false) {
-            try {
-                startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-            } catch (e: Exception) {
-                Toast.makeText(this, "Not available on this TV. Use ADB: appops set com.myapp.tvlauncher GET_USAGE_STATS allow", Toast.LENGTH_LONG).show()
-            }
-        })
-        row.addView(box, LinearLayout.LayoutParams(px(560), -2))
-        box.post { box.getChildAt(1)?.requestFocus() }
     }
 
     private fun ring(): GradientDrawable {
@@ -221,30 +179,26 @@ class RecentsActivity : Activity() {
         card.tag = pkg
         card.isFocusable = true
         card.isClickable = true
-        val bg = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(62, 62, 72), Color.rgb(24, 24, 30)))
-        bg.cornerRadius = px(18).toFloat()
-        card.background = bg
+        card.isLongClickable = true
         card.clipToOutline = true
         card.outlineProvider = roundOutlineProvider(px(18))
         val iv = ImageView(this)
-        if (banner != null) {
-            iv.scaleType = ImageView.ScaleType.CENTER_CROP
-            iv.setImageDrawable(banner)
-        } else {
-            iv.scaleType = ImageView.ScaleType.FIT_CENTER
-            iv.setPadding(px(70), px(30), px(70), px(30))
-            iv.setImageDrawable(icon)
-        }
+        TileArt.apply(this, card, iv, pkg, banner, icon, null, cardH(), "tvos", px(18))
         card.addView(iv, FrameLayout.LayoutParams(-1, -1))
         card.setOnFocusChangeListener { v, has ->
             v.animate().scaleX(if (has) 1.1f else 1f).scaleY(if (has) 1.1f else 1f).setDuration(130).start()
             card.foreground = if (has) ring() else null
         }
         card.setOnClickListener {
+            RecentLog.log(this, pkg)
             Ui.launchApp(this, pkg)
             finish()
         }
-        cell.addView(card, LinearLayout.LayoutParams(px(280), px(158)))
+        card.setOnLongClickListener {
+            closeCard(card)
+            true
+        }
+        cell.addView(card, LinearLayout.LayoutParams(cardW(), cardH()))
 
         val lp = LinearLayout.LayoutParams(-2, -2)
         lp.setMargins(px(16), 0, px(16), 0)
@@ -290,8 +244,7 @@ class RecentsActivity : Activity() {
             am.killBackgroundProcesses(pkg)
         } catch (e: Exception) {
         }
-        getSharedPreferences("launcher", Context.MODE_PRIVATE).edit()
-            .putLong("closed_$pkg", System.currentTimeMillis()).apply()
+        RecentLog.forget(this, pkg)
     }
 
     private fun closeCard(card: View) {
@@ -320,6 +273,7 @@ class RecentsActivity : Activity() {
                 cell.animate().translationY(-px(220).toFloat()).alpha(0f).setDuration(260).start()
             }
         }
+        RecentLog.clear(this)
         handler.postDelayed({
             buildCards()
             updateRam()
