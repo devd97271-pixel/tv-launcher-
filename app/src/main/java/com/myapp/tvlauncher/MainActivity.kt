@@ -24,9 +24,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.DisplayMetrics
 import android.util.LruCache
+import android.view.GestureDetector
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -194,7 +197,6 @@ class MainActivity : Activity() {
     private var allMode = false
     private var movingPkg: String? = null
 
-    private val keyNames = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "RED", "GREEN", "YELLOW", "BLUE")
     private val fontNames = listOf("Thin", "Light", "Regular", "Medium", "Bold", "Black", "Condensed", "Serif", "Mono", "Casual", "Cursive", "Custom file")
     private val posNames = listOf("Center", "Bottom left", "Bottom right", "Top left", "Top right")
     private val styleNames = listOf("Digital", "Float", "Analogue", "Date")
@@ -220,15 +222,39 @@ class MainActivity : Activity() {
         }
     }
 
+    // swipe up on the dock opens All apps, swipe down closes it (for phones / touch)
+    private val gestures by lazy {
+        GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                if (e1 == null || saverShowing || settingsLayer.visibility == View.VISIBLE) return false
+                if (!allMode && velocityY < -900f && e1.y > dockHomeTop - dp(60)) {
+                    enterAll()
+                    return true
+                }
+                if (allMode && velocityY > 900f && !allAppsRecycler.canScrollVertically(-1)) {
+                    exitAll()
+                    return true
+                }
+                return false
+            }
+        })
+    }
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
 
-    private val screenW: Int get() = resources.displayMetrics.widthPixels
-    private val screenH: Int get() = resources.displayMetrics.heightPixels
-    private val panelW: Int get() = (screenW * 0.90f).toInt()
-    private val gap: Int get() = dp(10)
+    private val realSize: Pair<Int, Int>
+        get() {
+            val m = DisplayMetrics()
+            windowManager.defaultDisplay.getRealMetrics(m)
+            return Pair(maxOf(m.widthPixels, m.heightPixels), minOf(m.widthPixels, m.heightPixels))
+        }
+    private val screenW: Int get() = realSize.first
+    private val screenH: Int get() = realSize.second
+    private val panelW: Int get() = (screenW * 0.94f).toInt()
+    private val gap: Int get() = dp(8)
     private val tileW: Int get() = (panelW - 2 * dp(14) - MAX_FAVS * gap) / MAX_FAVS
-    private val tileH: Int get() = tileW * 6 / 10
+    private val tileH: Int get() = tileW * 66 / 100
     private val panelH: Int get() = tileH + 2 * dp(14)
     private val dockHomeTop: Int get() = screenH - dp(46) - panelH
     private val dockAllTop: Int get() = dp(64)
@@ -240,6 +266,10 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("launcher", MODE_PRIVATE)
+        if (!prefs.contains("icon_style")) prefs.edit().putString("icon_style", "tvos").apply()
+        if (!prefs.getBoolean("island_off_v2", false)) {
+            prefs.edit().putBoolean("island_on", false).putBoolean("island_off_v2", true).apply()
+        }
         buildUi()
         applyWallpaper()
         maybeAutoStart()
@@ -267,6 +297,29 @@ class MainActivity : Activity() {
             handler.removeCallbacks(saverRunnable)
             saverLayer.visibility = View.GONE
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
+        }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        gestures.onTouchEvent(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (settingsLayer.visibility == View.VISIBLE) popPage()
+        else if (allMode) exitAll()
     }
 
     // ---------------------------------------------------------------- UI building
@@ -321,6 +374,7 @@ class MainActivity : Activity() {
         )
         root.addView(dim, FrameLayout.LayoutParams(-1, -1))
 
+        // blurred dark background that fades in with All apps
         allBg = ImageView(this)
         allBg.scaleType = ImageView.ScaleType.CENTER_CROP
         allBg.setBackgroundColor(Color.argb(110, 8, 8, 14))
@@ -328,6 +382,7 @@ class MainActivity : Activity() {
         allBg.alpha = 0f
         root.addView(allBg, FrameLayout.LayoutParams(-1, -1))
 
+        // All apps grid (sits under the dock, peeks out at the bottom on the home screen)
         allAppsRecycler = RecyclerView(this)
         allAppsRecycler.layoutManager = GridLayoutManager(this, MAX_FAVS)
         allAppsRecycler.clipToPadding = false
@@ -341,6 +396,7 @@ class MainActivity : Activity() {
         glp.topMargin = gridTopAll
         root.addView(allAppsRecycler, glp)
 
+        // top right pill: time + small settings icon
         topBar = LinearLayout(this)
         topBar.orientation = LinearLayout.HORIZONTAL
         topBar.gravity = Gravity.CENTER_VERTICAL
@@ -374,6 +430,7 @@ class MainActivity : Activity() {
         tlp.setMargins(0, dp(28), dp(48), 0)
         root.addView(topBar, tlp)
 
+        // glass dock with the 6 favourites
         dockHolder = FrameLayout(this)
         dockHolder.clipChildren = false
         val glassClip = FrameLayout(this)
@@ -397,6 +454,7 @@ class MainActivity : Activity() {
         caretView.translationY = -dp(28).toFloat()
         dockHolder.addView(caretView, FrameLayout.LayoutParams(dp(30), dp(15), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
 
+        // keep the blurred wallpaper aligned with the real wallpaper, also while the dock moves
         dockHolder.viewTreeObserver.addOnPreDrawListener {
             val a = IntArray(2)
             val b = IntArray(2)
@@ -414,6 +472,7 @@ class MainActivity : Activity() {
         root.addView(dockHolder, dlp)
         applyGlass()
 
+        // settings screen
         settingsLayer = FrameLayout(this)
         settingsLayer.visibility = View.GONE
         settingsLayer.isClickable = true
@@ -461,6 +520,7 @@ class MainActivity : Activity() {
         settingsLayer.addView(right, rlp)
         root.addView(settingsLayer, FrameLayout.LayoutParams(-1, -1))
 
+        // screensaver / StandBy overlay
         saverLayer = FrameLayout(this)
         saverLayer.visibility = View.GONE
         saverLayer.isClickable = true
@@ -627,21 +687,10 @@ class MainActivity : Activity() {
             return
         }
         t.caption?.text = nameOf(item)
-        val custom = customIcon(item.pkg)
-        if (custom != null) {
-            t.iv.scaleType = ImageView.ScaleType.CENTER_CROP
-            t.iv.setPadding(0, 0, 0, 0)
-            t.iv.setImageBitmap(custom)
-        } else if (item.banner != null && prefs.getString("icon_style", "banners") == "banners") {
-            t.iv.scaleType = ImageView.ScaleType.CENTER_CROP
-            t.iv.setPadding(0, 0, 0, 0)
-            t.iv.setImageDrawable(item.banner)
-        } else {
-            t.iv.scaleType = ImageView.ScaleType.FIT_CENTER
-            val padV = tileH * 18 / 100
-            t.iv.setPadding(padV, padV, padV, padV)
-            t.iv.setImageDrawable(item.icon)
-        }
+        TileArt.apply(
+            this, t.root, t.iv, item.pkg, item.banner, item.icon, customIcon(item.pkg),
+            tileH, prefs.getString("icon_style", "tvos") ?: "tvos", dp(16)
+        )
     }
 
     inner class GridAdapter : RecyclerView.Adapter<VH>() {
@@ -790,7 +839,7 @@ class MainActivity : Activity() {
             return
         }
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        logRecentLaunch(pkg)
+        RecentLog.log(this, pkg)
         val src = currentFocus
         AppAnim.play(this, src, prefs) {
             if (allMode) exitAll()
@@ -798,18 +847,12 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun logRecentLaunch(pkg: String) {
-        val cur = (prefs.getString("recents", "") ?: "").split(",").filter { it.isNotEmpty() && it != pkg }.toMutableList()
-        cur.add(0, pkg)
-        prefs.edit().putString("recents", cur.take(20).joinToString(",")).apply()
-    }
-
     private fun openAppInfo(pkg: String) {
         try {
             val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(i)
-        } catch (e: Exception) { toast("App info is not available on this TV") }
+        } catch (e: Exception) { toast("App info is not available on this device") }
     }
 
     private fun uninstall(pkg: String) {
@@ -828,6 +871,7 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- remote keys
 
+    // old per-app button assignments (digits / colour buttons) keep working
     private fun keyName(code: Int): String? = when (code) {
         in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> (code - KeyEvent.KEYCODE_0).toString()
         in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> (code - KeyEvent.KEYCODE_NUMPAD_0).toString()
@@ -907,6 +951,7 @@ class MainActivity : Activity() {
 
     private fun cancelAutoStart() = handler.removeCallbacks(autoRunnable)
 
+    // called by other windows (folder popup) so the idle timer does not fire while the user is active
     fun userActive() {
         cancelAutoStart()
         resetIdle()
@@ -1081,25 +1126,26 @@ class MainActivity : Activity() {
         resetIdle()
     }
 
-    // ---------------------------------------------------------------- popup menu
+    // ---------------------------------------------------------------- compact glass popup menu
 
-    private fun showMenu(title: String, items: List<MenuItem>, anchor: View? = null) {
+    fun showMenu(title: String, items: List<MenuItem>, anchor: View? = null) {
         val d = Dialog(this)
         d.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val menuW = (screenW * 0.19f).toInt().coerceIn(dp(210), dp(300))
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
         val bg = GradientDrawable()
-        bg.cornerRadius = dp(26).toFloat()
-        bg.setColor(Color.argb(242, 28, 30, 38))
+        bg.cornerRadius = dp(20).toFloat()
+        bg.setColor(Color.argb(238, 30, 32, 40))
         bg.setStroke(dp(1), Color.argb(80, 255, 255, 255))
         card.background = bg
-        card.setPadding(dp(12), dp(16), dp(12), dp(12))
+        card.setPadding(dp(8), dp(10), dp(8), dp(8))
         val t = TextView(this)
         t.text = title
-        t.textSize = 20f
-        t.setTextColor(Color.argb(200, 255, 255, 255))
-        t.typeface = Typeface.DEFAULT_BOLD
-        t.setPadding(dp(16), 0, dp(16), dp(10))
+        t.textSize = 12f
+        t.setTextColor(Color.argb(170, 255, 255, 255))
+        t.setSingleLine()
+        t.setPadding(dp(10), 0, dp(10), dp(6))
         card.addView(t, LinearLayout.LayoutParams(-1, -2))
         val list = LinearLayout(this)
         list.orientation = LinearLayout.VERTICAL
@@ -1107,17 +1153,18 @@ class MainActivity : Activity() {
         for (mi in items) {
             val row = TextView(this)
             row.text = mi.text
-            row.textSize = 20f
+            row.textSize = 14f
+            row.setSingleLine()
             val normal = if (mi.danger) Color.rgb(255, 105, 97) else Color.WHITE
             row.setTextColor(normal)
-            row.setPadding(dp(16), dp(12), dp(16), dp(12))
+            row.setPadding(dp(10), dp(8), dp(10), dp(8))
             row.isFocusable = true
             row.isClickable = true
             row.setOnFocusChangeListener { v, has ->
                 val tv = v as TextView
                 if (has) {
                     val pill = GradientDrawable()
-                    pill.cornerRadius = dp(16).toFloat()
+                    pill.cornerRadius = dp(10).toFloat()
                     pill.setColor(Color.argb(245, 255, 255, 255))
                     tv.background = pill
                     tv.setTextColor(if (mi.danger) Color.rgb(200, 40, 30) else Color.rgb(20, 20, 24))
@@ -1131,7 +1178,7 @@ class MainActivity : Activity() {
                 mi.action()
             }
             val lp = LinearLayout.LayoutParams(-1, -2)
-            lp.bottomMargin = dp(4)
+            lp.bottomMargin = dp(2)
             list.addView(row, lp)
             if (first == null) first = row
         }
@@ -1142,14 +1189,15 @@ class MainActivity : Activity() {
         val w = d.window
         if (w != null) {
             w.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            w.setLayout(dp(440), ViewGroup.LayoutParams.WRAP_CONTENT)
+            w.setLayout(menuW, ViewGroup.LayoutParams.WRAP_CONTENT)
             if (anchor != null) {
                 val loc = IntArray(2)
                 anchor.getLocationOnScreen(loc)
+                val estH = items.size * dp(34) + dp(44)
                 val wl = w.attributes
                 wl.gravity = Gravity.TOP or Gravity.START
-                wl.x = (loc[0] + anchor.width / 2 - dp(220)).coerceIn(dp(16), maxOf(dp(16), screenW - dp(456)))
-                wl.y = (loc[1] - dp(20)).coerceIn(dp(16), maxOf(dp(16), screenH - dp(420)))
+                wl.x = (loc[0] + anchor.width / 2 - menuW / 2).coerceIn(dp(12), maxOf(dp(12), screenW - menuW - dp(12)))
+                wl.y = (loc[1] - dp(8)).coerceIn(dp(12), maxOf(dp(12), screenH - estH - dp(12)))
                 w.attributes = wl
             }
         }
@@ -1180,33 +1228,44 @@ class MainActivity : Activity() {
     }
 
     private fun showOptions(item: AppItem) {
+        val focused = currentFocus
         if (item.pkg.startsWith("folder:")) {
-            showMenu(nameOf(item), FolderUi.folderMenu(this, item, { startMove(item) }, { refresh(true) }), currentFocus)
+            showMenu(nameOf(item), FolderUi.folderMenu(this, item, { startMove(item) }, { refresh(true) }), focused)
             return
         }
         val inFav = item.pkg in favPkgs()
-        val isAuto = prefs.getString("autostart", null) == item.pkg
+        val isGridTile = allMode && (focused?.tag as? AppItem)?.pkg == item.pkg &&
+            (focused.parent as? View)?.let { it !== homeRow } == true
         val m = ArrayList<MenuItem>()
-        val isGridTile = allMode && (currentFocus?.tag as? AppItem)?.pkg == item.pkg &&
-            (currentFocus?.parent as? View)?.let { it !== homeRow } == true
+        m.add(MenuItem("Open") { launchPackage(item.pkg) })
         if (isGridTile) m.add(MenuItem("Move tile") { startMove(item) })
         if (inFav) {
             m.add(MenuItem("Remove from Favourites") { setFavs(favPkgs().filter { it != item.pkg }, null) })
-            m.add(MenuItem("Move left in dock") { moveFav(item, -1) })
-            m.add(MenuItem("Move right in dock") { moveFav(item, 1) })
         } else {
             m.add(MenuItem("Add to Favourites") { addFavourite(item) })
         }
         FolderUi.addAppItems(this, item, m) { refresh(true) }
-        m.add(MenuItem("Rename") { showRename(item) })
         m.add(MenuItem("Choose custom icon") { pickImage(REQ_ICON, item.pkg) })
+        m.add(MenuItem("App Info") { openAppInfo(item.pkg) })
+        m.add(MenuItem("More\u2026") { showMore(item, inFav, focused) })
+        m.add(MenuItem("Uninstall", true) { uninstall(item.pkg) })
+        showMenu(nameOf(item), m, focused)
+    }
+
+    private fun showMore(item: AppItem, inFav: Boolean, anchor: View?) {
+        val isAuto = prefs.getString("autostart", null) == item.pkg
+        val m = ArrayList<MenuItem>()
+        m.add(MenuItem("Rename") { showRename(item) })
         m.add(MenuItem("Reset icon and name") {
             File(filesDir, "icons/${item.pkg}.png").delete()
             prefs.edit().remove("name_${item.pkg}").apply()
             refresh(true)
             refreshIcons()
         })
-        m.add(MenuItem("Assign remote button") { showKeyMap(item) })
+        if (inFav) {
+            m.add(MenuItem("Move left in dock") { moveFav(item, -1) })
+            m.add(MenuItem("Move right in dock") { moveFav(item, 1) })
+        }
         m.add(MenuItem(if (isAuto) "Remove auto-start" else "Set as auto-start app") {
             if (isAuto) {
                 prefs.edit().remove("autostart").apply()
@@ -1215,15 +1274,13 @@ class MainActivity : Activity() {
             }
             toast(if (isAuto) "Auto-start removed" else "${nameOf(item)} will open at boot")
         })
-        m.add(MenuItem("App Info") { openAppInfo(item.pkg) })
         m.add(MenuItem("Hide app") {
             val set = HashSet(prefs.getStringSet("hidden", emptySet()) ?: emptySet())
             set.add(item.pkg)
             prefs.edit().putStringSet("hidden", set).apply()
             refresh(true)
         })
-        m.add(MenuItem("Uninstall", true) { uninstall(item.pkg) })
-        showMenu(nameOf(item), m, currentFocus)
+        showMenu(nameOf(item), m, anchor)
     }
 
     private fun showRename(item: AppItem) {
@@ -1240,23 +1297,6 @@ class MainActivity : Activity() {
                 refresh(true)
             }
             .setNegativeButton("Cancel", null))
-    }
-
-    private fun showKeyMap(item: AppItem) {
-        val m = ArrayList<MenuItem>()
-        for (k in keyNames) {
-            val cur = prefs.getString("key_$k", null)
-            m.add(MenuItem("Button $k" + (if (cur != null) "  (now: ${labelFor(cur)})" else "")) {
-                prefs.edit().putString("key_$k", item.pkg).apply()
-                toast("Button $k opens ${nameOf(item)}")
-            })
-        }
-        m.add(MenuItem("Remove all buttons of this app") {
-            val e = prefs.edit()
-            keyNames.forEach { k -> if (prefs.getString("key_$k", null) == item.pkg) e.remove("key_$k") }
-            e.apply()
-        })
-        showMenu("Button for ${nameOf(item)}", m)
     }
 
     // ---------------------------------------------------------------- settings screen
@@ -1444,7 +1484,7 @@ class MainActivity : Activity() {
                         refreshSettings()
                     }
                 }),
-            SRow("About", Color.rgb(142, 142, 147), value = { "Pixel TV 1.4" })
+            SRow("About", Color.rgb(142, 142, 147), value = { "Pixel TV 1.5" })
         )
     })
 
@@ -1710,6 +1750,7 @@ class MainActivity : Activity() {
         allBg.setImageBitmap(bl)
     }
 
+    // cheap blur: shrink the wallpaper to a tiny bitmap and box-blur it, it gets scaled back up on screen
     private fun makeBlur(src: Bitmap): Bitmap {
         val w = 96
         val h = maxOf(1, src.height * w / src.width)
