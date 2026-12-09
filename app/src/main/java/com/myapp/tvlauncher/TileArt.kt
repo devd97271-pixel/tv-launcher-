@@ -1,15 +1,18 @@
 package com.myapp.tvlauncher
 
+import android.annotation.TargetApi
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.widget.FrameLayout
 import android.widget.ImageView
 
-// tile look: brand-coloured glass tile with the app logo in the middle (like tvOS)
+// tile look: brand-coloured glass tile with the app logo big in the middle (like tvOS)
 object TileArt {
     private val colors = HashMap<String, Int>()
 
@@ -28,17 +31,47 @@ object TileArt {
         return g
     }
 
-    private fun brand(base: Int, r: Int): GradientDrawable {
+    private fun brand(base: Int, r: Int, up: Float, down: Float): GradientDrawable {
         val g = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(mix(base, Color.WHITE, 0.16f), mix(base, Color.BLACK, 0.14f))
+            intArrayOf(mix(base, Color.WHITE, up), mix(base, Color.BLACK, down))
         )
         g.cornerRadius = r.toFloat()
         return g
     }
 
-    // background colour of the icon: most common opaque colour in a ring near its edge
-    private fun baseColor(pkg: String, icon: Drawable?): Int {
+    // average colour of a drawable (ignores transparent pixels), null if it is mostly transparent
+    private fun avg(d: Drawable): Int? {
+        try {
+            val n = 12
+            val bmp = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val dd = d.constantState?.newDrawable()?.mutate() ?: d
+            dd.setBounds(0, 0, n, n)
+            dd.draw(c)
+            var r = 0L
+            var g = 0L
+            var b = 0L
+            var cnt = 0
+            for (y in 0 until n) {
+                for (x in 0 until n) {
+                    val p = bmp.getPixel(x, y)
+                    if (Color.alpha(p) < 200) continue
+                    r += Color.red(p)
+                    g += Color.green(p)
+                    b += Color.blue(p)
+                    cnt++
+                }
+            }
+            if (cnt < n * n / 2) return null
+            return Color.rgb((r / cnt).toInt(), (g / cnt).toInt(), (b / cnt).toInt())
+        } catch (e: Exception) {
+            return null
+        }
+    }
+
+    // most common opaque colour in a ring near the edge of a normal (non adaptive) icon
+    private fun edgeColor(pkg: String, icon: Drawable?): Int {
         colors[pkg]?.let { return it }
         var result = Color.rgb(40, 40, 48)
         if (icon != null) {
@@ -79,11 +112,25 @@ object TileArt {
         return result
     }
 
+    // adaptive icon: (colour of the background layer, logo layer)
+    @TargetApi(26)
+    private fun adaptive(pkg: String, icon: Drawable): Pair<Int, Drawable>? {
+        if (icon !is AdaptiveIconDrawable) return null
+        val bg = icon.background ?: return null
+        val fg = icon.foreground ?: return null
+        val key = "ad:$pkg"
+        val col = colors[key] ?: (avg(bg) ?: return null)
+        colors[key] = col
+        return Pair(col, fg)
+    }
+
     fun apply(
         ctx: Context, root: FrameLayout, iv: ImageView, pkg: String,
         banner: Drawable?, icon: Drawable?, custom: Bitmap?,
         tileH: Int, style: String, radiusPx: Int
     ) {
+        iv.scaleX = 1f
+        iv.scaleY = 1f
         if (custom != null) {
             root.background = dark(radiusPx)
             iv.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -98,9 +145,21 @@ object TileArt {
             iv.setImageDrawable(banner)
             return
         }
-        root.background = brand(baseColor(pkg, icon ?: banner), radiusPx)
+        if (Build.VERSION.SDK_INT >= 26 && icon != null) {
+            val ad = adaptive(pkg, icon)
+            if (ad != null) {
+                root.background = brand(ad.first, radiusPx, 0.16f, 0.14f)
+                iv.scaleType = ImageView.ScaleType.FIT_CENTER
+                iv.setPadding(0, 0, 0, 0)
+                iv.scaleX = 1.15f
+                iv.scaleY = 1.15f
+                iv.setImageDrawable(ad.second.constantState?.newDrawable()?.mutate() ?: ad.second)
+                return
+            }
+        }
+        root.background = brand(edgeColor(pkg, icon ?: banner), radiusPx, 0.07f, 0.07f)
         iv.scaleType = ImageView.ScaleType.FIT_CENTER
-        val pad = tileH * 18 / 100
+        val pad = tileH * 7 / 100
         iv.setPadding(pad, pad, pad, pad)
         iv.setImageDrawable(icon ?: banner)
     }
