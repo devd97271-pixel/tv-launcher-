@@ -180,7 +180,7 @@ object ControlCenterDialog {
                 setColor(Color.argb(248, 245, 245, 248))
                 setStroke(ctx.px(2), Color.WHITE)
             } else {
-                setColor(Color.argb(72, 255, 255, 255))
+                setColor(Color.argb(68, 255, 255, 255))
                 setStroke(ctx.px(1), Color.argb(95, 255, 255, 255))
             }
         }
@@ -207,7 +207,7 @@ object ControlCenterDialog {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
 
         val root = FrameLayout(act).apply {
-            setBackgroundColor(Color.argb(115, 6, 8, 14))
+            setBackgroundColor(Color.argb(85, 0, 0, 0))
             isClickable = true
             setOnClickListener { dialog.dismiss() }
         }
@@ -217,27 +217,27 @@ object ControlCenterDialog {
             isClickable = true
             setOnClickListener { }
             background = GradientDrawable().apply {
-                cornerRadius = act.px(28).toFloat()
-                setColor(Color.argb(118, 28, 32, 44))
+                cornerRadius = act.px(26).toFloat()
+                setColor(Color.argb(145, 24, 28, 38))
                 setStroke(act.px(1), Color.argb(115, 255, 255, 255))
             }
-            setPadding(act.px(20), act.px(16), act.px(20), act.px(18))
+            setPadding(act.px(16), act.px(14), act.px(16), act.px(16))
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
-                    outline.setRoundRect(0, 0, view.width, view.height, act.px(28).toFloat())
+                    outline.setRoundRect(0, 0, view.width, view.height, act.px(26).toFloat())
                 }
             }
             clipToOutline = true
         }
 
-        // Top row: Time left + 2 circular chips right
+        // Top bar: Time left + 2 small circular chips right
         val topBar = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
         val timeTv = TextView(act).apply {
-            textSize = 19f
+            textSize = 17f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
         }
@@ -261,21 +261,17 @@ object ControlCenterDialog {
                 setColor(Color.argb(95, 255, 255, 255))
             }
             val iv = CcIconView(act, IconKind.TOGGLE)
-            addView(iv, FrameLayout.LayoutParams(act.px(20), act.px(20), Gravity.CENTER))
+            addView(iv, FrameLayout.LayoutParams(act.px(18), act.px(18), Gravity.CENTER))
             setOnFocusChangeListener { v, has ->
                 v.scaleX = if (has) 1.1f else 1f
                 v.scaleY = if (has) 1.1f else 1f
             }
             setOnClickListener {
                 dialog.dismiss()
-                if (onOpenLauncherSettings != null) {
-                    onOpenLauncherSettings()
-                } else {
-                    openIntent(act, Intent(Settings.ACTION_DISPLAY_SETTINGS), Intent(Settings.ACTION_SETTINGS), fallback = "Settings unavailable")
-                }
+                if (onOpenLauncherSettings != null) onOpenLauncherSettings()
             }
         }
-        topBar.addView(quickBtn, LinearLayout.LayoutParams(act.px(32), act.px(32)).apply {
+        topBar.addView(quickBtn, LinearLayout.LayoutParams(act.px(28), act.px(28)).apply {
             marginEnd = act.px(8)
         })
 
@@ -285,7 +281,7 @@ object ControlCenterDialog {
 
         val avatarBtn = TextView(act).apply {
             text = avatars[avIdx]
-            textSize = 15f
+            textSize = 14f
             gravity = Gravity.CENTER
             isFocusable = true
             isClickable = true
@@ -299,20 +295,16 @@ object ControlCenterDialog {
             }
             setOnClickListener {
                 dialog.dismiss()
-                if (onOpenLauncherSettings != null) {
-                    onOpenLauncherSettings()
-                } else {
-                    openIntent(act, Intent(Settings.ACTION_SETTINGS), fallback = "Settings unavailable")
-                }
+                if (onOpenLauncherSettings != null) onOpenLauncherSettings()
             }
         }
-        topBar.addView(avatarBtn, LinearLayout.LayoutParams(act.px(32), act.px(32)))
+        topBar.addView(avatarBtn, LinearLayout.LayoutParams(act.px(28), act.px(28)))
 
         panel.addView(topBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = act.px(12)
+            bottomMargin = act.px(10)
         })
 
-        // Upper section: StandBy square left + Wi-Fi & Bluetooth right
+        // Upper row: StandBy square left + Wi-Fi & Bluetooth stacked right
         val upper = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -326,16 +318,16 @@ object ControlCenterDialog {
             val icon = CcIconView(act, IconKind.CLOCK)
             val txt = TextView(act).apply {
                 text = "StandBy"
-                textSize = 16f
+                textSize = 15f
                 typeface = Typeface.DEFAULT_BOLD
             }
-            addView(icon, LinearLayout.LayoutParams(act.px(44), act.px(44)).apply {
-                bottomMargin = act.px(8)
+            addView(icon, LinearLayout.LayoutParams(act.px(38), act.px(38)).apply {
+                bottomMargin = act.px(6)
             })
             addView(txt)
 
             fun style(has: Boolean) {
-                background = glassTileBg(act, has, 22)
+                background = glassTileBg(act, has, 20)
                 val fg = if (has) Color.rgb(18, 20, 26) else Color.WHITE
                 icon.tintColor = fg
                 txt.setTextColor(fg)
@@ -352,8 +344,8 @@ object ControlCenterDialog {
                 }
             }
         }
-        upper.addView(standbyBox, LinearLayout.LayoutParams(0, act.px(164), 1f).apply {
-            marginEnd = act.px(10)
+        upper.addView(standbyBox, LinearLayout.LayoutParams(0, act.px(142), 1f).apply {
+            marginEnd = act.px(8)
         })
 
         val rightCol = LinearLayout(act).apply {
@@ -366,30 +358,30 @@ object ControlCenterDialog {
                 gravity = Gravity.CENTER_VERTICAL
                 isFocusable = true
                 isClickable = true
-                setPadding(act.px(14), act.px(8), act.px(14), act.px(8))
+                setPadding(act.px(12), act.px(6), act.px(12), act.px(6))
             }
             val ic = CcIconView(act, kind)
             val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
             val t1 = TextView(act).apply {
                 text = title
-                textSize = 15f
+                textSize = 14f
                 typeface = Typeface.DEFAULT_BOLD
             }
             val t2 = TextView(act).apply {
                 text = sub
-                textSize = 12f
+                textSize = 11f
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }
             col.addView(t1)
             col.addView(t2)
-            box.addView(ic, LinearLayout.LayoutParams(act.px(30), act.px(30)).apply {
-                marginEnd = act.px(10)
+            box.addView(ic, LinearLayout.LayoutParams(act.px(26), act.px(26)).apply {
+                marginEnd = act.px(8)
             })
             box.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
             fun style(has: Boolean) {
-                box.background = glassTileBg(act, has, 20)
+                box.background = glassTileBg(act, has, 18)
                 val fg = if (has) Color.rgb(18, 20, 26) else Color.WHITE
                 val sf = if (has) Color.argb(175, 18, 20, 26) else Color.argb(165, 255, 255, 255)
                 ic.tintColor = fg
@@ -407,7 +399,7 @@ object ControlCenterDialog {
             openIntent(act, Intent(Settings.ACTION_WIFI_SETTINGS), Intent(Settings.ACTION_SETTINGS), fallback = "Wi-Fi settings unavailable")
         }
         rightCol.addView(wifiTile, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
-            bottomMargin = act.px(10)
+            bottomMargin = act.px(8)
         })
 
         val btTile = makeInfoTile(IconKind.BLUETOOTH, "Bluetooth", btSub()) {
@@ -415,9 +407,9 @@ object ControlCenterDialog {
         }
         rightCol.addView(btTile, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        upper.addView(rightCol, LinearLayout.LayoutParams(0, act.px(164), 1.15f))
+        upper.addView(rightCol, LinearLayout.LayoutParams(0, act.px(142), 1.15f))
         panel.addView(upper, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = act.px(10)
+            bottomMargin = act.px(8)
         })
 
         // Middle pills: Inputs + Launcher Settings
@@ -431,21 +423,21 @@ object ControlCenterDialog {
                 gravity = Gravity.CENTER_VERTICAL
                 isFocusable = true
                 isClickable = true
-                setPadding(act.px(14), act.px(10), act.px(14), act.px(10))
+                setPadding(act.px(12), act.px(8), act.px(12), act.px(8))
             }
             val ic = CcIconView(act, kind)
             val tv = TextView(act).apply {
                 text = title
-                textSize = 15f
+                textSize = 14f
                 typeface = Typeface.DEFAULT_BOLD
             }
-            pill.addView(ic, LinearLayout.LayoutParams(act.px(26), act.px(26)).apply {
+            pill.addView(ic, LinearLayout.LayoutParams(act.px(22), act.px(22)).apply {
                 marginEnd = act.px(8)
             })
             pill.addView(tv)
 
             fun style(has: Boolean) {
-                pill.background = glassTileBg(act, has, 20)
+                pill.background = glassTileBg(act, has, 18)
                 val fg = if (has) Color.rgb(18, 20, 26) else Color.WHITE
                 ic.tintColor = fg
                 tv.setTextColor(fg)
@@ -460,25 +452,21 @@ object ControlCenterDialog {
         val inputsBtn = makePill(IconKind.INPUT, "Inputs") {
             openIntent(act, Intent("android.settings.TV_INPUT_SETTINGS"), Intent(Settings.ACTION_SETTINGS), fallback = "Inputs unavailable")
         }
-        midRow.addView(inputsBtn, LinearLayout.LayoutParams(0, act.px(52), 1f).apply {
-            marginEnd = act.px(10)
+        midRow.addView(inputsBtn, LinearLayout.LayoutParams(0, act.px(46), 1f).apply {
+            marginEnd = act.px(8)
         })
 
         val settingsBtn = makePill(IconKind.SETTINGS, "Settings") {
             dialog.dismiss()
-            if (onOpenLauncherSettings != null) {
-                onOpenLauncherSettings()
-            } else {
-                openIntent(act, Intent(Settings.ACTION_SETTINGS), fallback = "Settings unavailable")
-            }
+            if (onOpenLauncherSettings != null) onOpenLauncherSettings()
         }
-        midRow.addView(settingsBtn, LinearLayout.LayoutParams(0, act.px(52), 1f))
+        midRow.addView(settingsBtn, LinearLayout.LayoutParams(0, act.px(46), 1f))
 
         panel.addView(midRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = act.px(12)
+            bottomMargin = act.px(10)
         })
 
-        // Bottom 4 round icon buttons
+        // Bottom 4 compact round buttons
         val bottomRow = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -490,7 +478,7 @@ object ControlCenterDialog {
                 isClickable = true
             }
             val ic = CcIconView(act, kind)
-            btn.addView(ic, FrameLayout.LayoutParams(act.px(24), act.px(24), Gravity.CENTER))
+            btn.addView(ic, FrameLayout.LayoutParams(act.px(20), act.px(20), Gravity.CENTER))
 
             fun style(has: Boolean) {
                 btn.background = glassTileBg(act, has, 999)
@@ -507,21 +495,24 @@ object ControlCenterDialog {
             IconKind.MIC to { openIntent(act, Intent(Intent.ACTION_VOICE_COMMAND), Intent(Intent.ACTION_SEARCH), fallback = "Voice unavailable") },
             IconKind.CAST to { openIntent(act, Intent(Settings.ACTION_CAST_SETTINGS), Intent(Settings.ACTION_DISPLAY_SETTINGS), fallback = "Cast unavailable") },
             IconKind.BRIGHTNESS to { openIntent(act, Intent(Settings.ACTION_DISPLAY_SETTINGS), Intent(Settings.ACTION_SETTINGS), fallback = "Display settings unavailable") },
-            IconKind.TV to { openIntent(act, Intent(Settings.ACTION_SETTINGS), fallback = "TV settings unavailable") }
+            IconKind.TV to { if (onOpenLauncherSettings != null) onOpenLauncherSettings() }
         )
 
         bottomActions.forEachIndexed { i, (kind, actBlock) ->
-            val b = makeCircle(kind, actBlock)
-            val lp = LinearLayout.LayoutParams(act.px(52), act.px(52))
-            if (i < bottomActions.lastIndex) lp.marginEnd = act.px(16)
+            val b = makeCircle(kind) {
+                dialog.dismiss()
+                actBlock()
+            }
+            val lp = LinearLayout.LayoutParams(act.px(44), act.px(44))
+            if (i < bottomActions.lastIndex) lp.marginEnd = act.px(12)
             bottomRow.addView(b, lp)
         }
 
         panel.addView(bottomRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        val panelW = minOf((act.resources.displayMetrics.widthPixels * 0.44f).toInt(), act.px(440))
+        val panelW = (act.resources.displayMetrics.widthPixels * 0.36f).toInt().coerceIn(act.px(320), act.px(380))
         root.addView(panel, FrameLayout.LayoutParams(panelW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL).apply {
-            marginEnd = act.px(28)
+            marginEnd = act.px(24)
         })
 
         dialog.setContentView(root)
