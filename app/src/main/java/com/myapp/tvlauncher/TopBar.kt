@@ -18,6 +18,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -28,6 +29,9 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 object Profile {
     // same order as the avatars in the setup wizard
@@ -69,7 +73,15 @@ object NetInfo {
 
 // weather from Open-Meteo (free, no key). Location: typed city, or guessed from the IP address.
 object Weather {
-    class Data(val temp: Int, val code: Int, val day: Boolean, val city: String)
+    class Hour(val label: String, val temp: Int, val kind: Int)
+    class Day(val name: String, val kind: Int, val rain: Int, val min: Int, val max: Int)
+    class Data(
+        val temp: Int, val code: Int, val day: Boolean, val city: String,
+        val feels: Int, val humidity: Int, val wind: Int, val uv: Int, val aqi: Int,
+        val sunrise: String, val sunset: String, val rain6: Int,
+        val high: Int, val low: Int, val updated: Long, val nowMin: Int,
+        val hours: List<Hour>, val days: List<Day>
+    )
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -80,17 +92,6 @@ object Weather {
         (p.getString("weather_mode", "auto") ?: "auto") + "|" +
             (p.getString("weather_city", "") ?: "") + "|" +
             (p.getString("weather_unit", "c") ?: "c")
-
-    private fun cached(p: SharedPreferences): Data? {
-        if (p.getString("weather_sig", "") != sig(p)) return null
-        val s = p.getString("weather_cache", null) ?: return null
-        return try {
-            val o = JSONObject(s)
-            Data(o.getInt("temp"), o.getInt("code"), o.getBoolean("day"), o.getString("city"))
-        } catch (e: Exception) {
-            null
-        }
-    }
 
     private fun httpGet(url: String): String? {
         return try {
@@ -132,6 +133,132 @@ object Weather {
         else -> 3
     }
 
+    // "2026-12-09T06:12" -> minutes since midnight
+    fun minutesOf(iso: String): Int {
+        return try {
+            iso.substring(11, 13).toInt() * 60 + iso.substring(14, 16).toInt()
+        } catch (e: Exception) {
+            0
+        }
+    }
+
+    fun clock(iso: String): String {
+        val m = minutesOf(iso)
+        val h = m / 60
+        val mm = m % 60
+        val h12 = if (h % 12 == 0) 12 else h % 12
+        return h12.toString() + ":" + (if (mm < 10) "0" else "") + mm + (if (h < 12) " AM" else " PM")
+    }
+
+    private fun hourLabel(iso: String): String {
+        val h = iso.substring(11, 13).toInt()
+        val h12 = if (h % 12 == 0) 12 else h % 12
+        return h12.toString() + (if (h < 12) "AM" else "PM")
+    }
+
+    private fun dayName(date: String): String {
+        return try {
+            val p = date.split("-")
+            val cal = Calendar.getInstance()
+            cal.set(p[0].toInt(), p[1].toInt() - 1, p[2].toInt())
+            SimpleDateFormat("EEE", Locale.getDefault()).format(cal.time)
+        } catch (e: Exception) {
+            date
+        }
+    }
+
+    fun parse(raw: String): Data? {
+        try {
+            val root = JSONObject(raw)
+            val f = root.getJSONObject("f")
+            val cur = f.getJSONObject("current")
+            val daily = f.getJSONObject("daily")
+            val hourly = f.getJSONObject("hourly")
+            val nowStr = cur.getString("time")
+            val isDay = cur.optInt("is_day", 1) == 1
+
+            val ht = hourly.getJSONArray("time")
+            val hT = hourly.getJSONArray("temperature_2m")
+            val hC = hourly.getJSONArray("weather_code")
+            val hP = hourly.optJSONArray("precipitation_probability")
+            val nowHour = nowStr.substring(0, 13)
+            var start = 0
+            for (i in 0 until ht.length()) {
+                if (ht.getString(i).substring(0, 13) >= nowHour) {
+                    start = i
+                    break
+                }
+            }
+            val hours = ArrayList<Hour>()
+            var rain6 = 0
+            for (k in 0 until 6) {
+                val i = start + k
+                if (i >= ht.length()) break
+                val t = ht.getString(i)
+                val hr = t.substring(11, 13).toInt()
+                hours.add(
+                    Hour(
+                        if (k == 0) "Now" else hourLabel(t),
+                        Math.round(hT.getDouble(i)).toInt(),
+                        kind(hC.getInt(i), hr in 6..18)
+                    )
+                )
+                if (hP != null && i < hP.length()) rain6 = maxOf(rain6, hP.optInt(i, 0))
+            }
+
+            val dt = daily.getJSONArray("time")
+            val dC = daily.getJSONArray("weather_code")
+            val dMax = daily.getJSONArray("temperature_2m_max")
+            val dMin = daily.getJSONArray("temperature_2m_min")
+            val dRain = daily.optJSONArray("precipitation_probability_max")
+            val days = ArrayList<Day>()
+            for (i in 0 until minOf(5, dt.length())) {
+                days.add(
+                    Day(
+                        if (i == 0) "Today" else dayName(dt.getString(i)),
+                        kind(dC.getInt(i), true),
+                        if (dRain != null) dRain.optInt(i, 0) else 0,
+                        Math.round(dMin.getDouble(i)).toInt(),
+                        Math.round(dMax.getDouble(i)).toInt()
+                    )
+                )
+            }
+            val sunrise = daily.getJSONArray("sunrise").getString(0)
+            val sunset = daily.getJSONArray("sunset").getString(0)
+            val uvArr = daily.optJSONArray("uv_index_max")
+            val uv = if (uvArr != null) Math.round(uvArr.optDouble(0, 0.0)).toInt() else 0
+            val temp = cur.getDouble("temperature_2m")
+            return Data(
+                Math.round(temp).toInt(),
+                cur.getInt("weather_code"),
+                isDay,
+                root.optString("city", ""),
+                Math.round(cur.optDouble("apparent_temperature", temp)).toInt(),
+                cur.optInt("relative_humidity_2m", 0),
+                Math.round(cur.optDouble("wind_speed_10m", 0.0)).toInt(),
+                uv,
+                root.optInt("aqi", -1),
+                sunrise,
+                sunset,
+                rain6,
+                days[0].max,
+                days[0].min,
+                root.optLong("t", 0L),
+                minutesOf(nowStr),
+                hours,
+                days
+            )
+        } catch (e: Exception) {
+            return null
+        }
+    }
+
+    fun cachedData(p: SharedPreferences): Data? {
+        if (p.getString("weather_sig", "") != sig(p)) return null
+        val s = p.getString("weather_raw", null) ?: return null
+        return parse(s)
+    }
+
     // onDone gets the cached value at once (if any) and the fresh value later
     fun update(p: SharedPreferences, force: Boolean, onDone: (Data?) -> Unit) {
         val mode = p.getString("weather_mode", "auto") ?: "auto"
@@ -139,7 +266,7 @@ object Weather {
             onDone(null)
             return
         }
-        val c = cached(p)
+        val c = cachedData(p)
         if (c != null) onDone(c)
         val age = System.currentTimeMillis() - p.getLong("weather_time", 0L)
         if (c != null && !force && age < 30 * 60 * 1000L) return
@@ -149,7 +276,7 @@ object Weather {
         val unit = if (p.getString("weather_unit", "c") == "f") "fahrenheit" else "celsius"
         val s = sig(p)
         Thread {
-            var result: Data? = null
+            var raw: String? = null
             try {
                 var lat = 0.0
                 var lon = 0.0
@@ -186,32 +313,40 @@ object Weather {
                 if (ok) {
                     val f = httpGet(
                         "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
-                            "&current=temperature_2m,weather_code,is_day&temperature_unit=$unit&timezone=auto"
+                            "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,is_day,wind_speed_10m" +
+                            "&hourly=temperature_2m,weather_code,precipitation_probability" +
+                            "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_probability_max" +
+                            "&temperature_unit=$unit&wind_speed_unit=kmh&timezone=auto&forecast_days=6"
                     )
                     if (f != null) {
-                        val cur = JSONObject(f).getJSONObject("current")
-                        result = Data(
-                            Math.round(cur.getDouble("temperature_2m")).toInt(),
-                            cur.getInt("weather_code"),
-                            cur.optInt("is_day", 1) == 1,
-                            name
+                        val o = JSONObject()
+                        o.put("f", JSONObject(f))
+                        o.put("city", name)
+                        o.put("t", System.currentTimeMillis())
+                        var aqi = -1
+                        val a = httpGet(
+                            "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=$lat&longitude=$lon&current=us_aqi&timezone=auto"
                         )
+                        if (a != null) {
+                            try {
+                                aqi = Math.round(JSONObject(a).getJSONObject("current").getDouble("us_aqi")).toInt()
+                            } catch (e: Exception) {
+                            }
+                        }
+                        o.put("aqi", aqi)
+                        raw = o.toString()
                     }
                 }
             } catch (e: Exception) {
             }
-            val r = result
+            val r = raw
             handler.post {
                 loading = false
-                if (r != null) {
-                    val o = JSONObject()
-                    o.put("temp", r.temp)
-                    o.put("code", r.code)
-                    o.put("day", r.day)
-                    o.put("city", r.city)
-                    p.edit().putString("weather_cache", o.toString()).putString("weather_sig", s)
+                val d = if (r != null) parse(r) else null
+                if (r != null && d != null) {
+                    p.edit().putString("weather_raw", r).putString("weather_sig", s)
                         .putLong("weather_time", System.currentTimeMillis()).apply()
-                    onDone(r)
+                    onDone(d)
                 }
             }
         }.start()
@@ -320,7 +455,7 @@ class GlassDrawable(
     private val radius: Float
 ) : Drawable() {
     var blur: Bitmap? = null
-    var glassTint: Int = Color.argb(110, 18, 20, 28)
+    var tint: Int = Color.argb(110, 18, 20, 28)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
@@ -347,7 +482,7 @@ class GlassDrawable(
             m.postTranslate(dx, dy)
             c.drawBitmap(bmp, m, paint)
         }
-        c.drawColor(glassTint)
+        c.drawColor(tint)
         c.restore()
         val focused = host.isFocused
         line.style = Paint.Style.STROKE
@@ -378,6 +513,8 @@ class TopBarHandle(
     private val wCity: TextView,
     private val glass: List<GlassDrawable>
 ) {
+    var blurBmp: Bitmap? = null
+
     fun owns(v: View?): Boolean = v != null && (v === weatherPill || v === datePill)
 
     fun setFocusable(f: Boolean) {
@@ -386,6 +523,7 @@ class TopBarHandle(
     }
 
     fun setBlur(b: Bitmap?) {
+        blurBmp = b
         for (g in glass) {
             g.blur = b
             g.invalidateSelf()
@@ -399,7 +537,7 @@ class TopBarHandle(
             else -> Color.argb(30, 255, 255, 255)
         }
         for (g in glass) {
-            g.glassTint = c
+            g.tint = c
             g.invalidateSelf()
         }
     }
@@ -430,8 +568,13 @@ object TopBar {
         act: Activity, root: FrameLayout, prefs: SharedPreferences, sw: Int, sh: Int,
         onOpenSettings: () -> Unit
     ): TopBarHandle {
-        val d = act.resources.displayMetrics.density
-        fun dp(v: Int) = (v * d).toInt()
+        // every size below is in "reference pixels" of a 1080p screen, scaled to the real screen height
+        val u = sh / 1080f
+        fun p(v: Float): Int = (v * u).toInt()
+        fun size(t: TextView, v: Float) {
+            t.setTextSize(TypedValue.COMPLEX_UNIT_PX, v * u)
+        }
+
         val container = FrameLayout(act)
         container.clipChildren = false
         val glass = ArrayList<GlassDrawable>()
@@ -440,62 +583,63 @@ object TopBar {
         val wp = LinearLayout(act)
         wp.orientation = LinearLayout.HORIZONTAL
         wp.gravity = Gravity.CENTER_VERTICAL
-        wp.setPadding(dp(14), dp(7), dp(20), dp(7))
+        wp.setPadding(p(18f), p(11f), p(26f), p(11f))
         wp.isFocusable = true
         wp.isClickable = true
+        wp.isLongClickable = true
         wp.visibility = View.GONE
-        val wg = GlassDrawable(wp, root, sw, sh, dp(30).toFloat())
+        val wg = GlassDrawable(wp, root, sw, sh, p(31f).toFloat())
         wp.background = wg
         glass.add(wg)
         val wIcon = WeatherIconView(act)
-        wp.addView(wIcon, LinearLayout.LayoutParams(dp(30), dp(30)))
+        wp.addView(wIcon, LinearLayout.LayoutParams(p(30f), p(30f)))
         val wTemp = TextView(act)
-        wTemp.textSize = 20f
+        size(wTemp, 30f)
         wTemp.setTextColor(Color.WHITE)
         val tl = LinearLayout.LayoutParams(-2, -2)
-        tl.marginStart = dp(8)
+        tl.marginStart = p(10f)
         wp.addView(wTemp, tl)
         val col = LinearLayout(act)
         col.orientation = LinearLayout.VERTICAL
         val wCond = TextView(act)
-        wCond.textSize = 12f
+        size(wCond, 16f)
         wCond.setTextColor(Color.WHITE)
         wCond.setSingleLine()
         val wCity = TextView(act)
-        wCity.textSize = 10f
+        size(wCity, 13f)
         wCity.setTextColor(Color.argb(170, 255, 255, 255))
         wCity.setSingleLine()
         col.addView(wCond)
         col.addView(wCity)
         val cl = LinearLayout.LayoutParams(-2, -2)
-        cl.marginStart = dp(8)
+        cl.marginStart = p(10f)
         wp.addView(col, cl)
         wp.setOnFocusChangeListener { v, has ->
             v.animate().scaleX(if (has) 1.06f else 1f).scaleY(if (has) 1.06f else 1f).setDuration(120).start()
             v.invalidate()
         }
         val wlp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START)
-        wlp.setMargins(dp(60), dp(28), 0, 0)
+        wlp.setMargins(p(90f), p(50f), 0, 0)
         container.addView(wp, wlp)
 
         // date + time pill with the profile avatar (top right)
         val dpill = LinearLayout(act)
         dpill.orientation = LinearLayout.HORIZONTAL
         dpill.gravity = Gravity.CENTER_VERTICAL
-        dpill.setPadding(dp(20), dp(6), dp(8), dp(6))
+        dpill.setPadding(p(26f), p(11f), p(11f), p(11f))
         dpill.isFocusable = true
         dpill.isClickable = true
-        val dg = GlassDrawable(dpill, root, sw, sh, dp(30).toFloat())
+        val dg = GlassDrawable(dpill, root, sw, sh, p(31f).toFloat())
         dpill.background = dg
         glass.add(dg)
         val clock = TextClock(act)
         clock.format12Hour = "EEE, MMM d  h:mm a"
         clock.format24Hour = "EEE, MMM d  HH:mm"
-        clock.textSize = 17f
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, 24f * u)
         clock.setTextColor(Color.WHITE)
         dpill.addView(clock)
         val avatar = TextView(act)
-        avatar.textSize = 17f
+        size(avatar, 22f)
         avatar.gravity = Gravity.CENTER
         val ab = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
@@ -503,8 +647,8 @@ object TopBar {
         )
         ab.shape = GradientDrawable.OVAL
         avatar.background = ab
-        val al = LinearLayout.LayoutParams(dp(32), dp(32))
-        al.marginStart = dp(12)
+        val al = LinearLayout.LayoutParams(p(40f), p(40f))
+        al.marginStart = p(14f)
         dpill.addView(avatar, al)
         dpill.setOnFocusChangeListener { v, has ->
             v.animate().scaleX(if (has) 1.06f else 1f).scaleY(if (has) 1.06f else 1f).setDuration(120).start()
@@ -512,13 +656,17 @@ object TopBar {
         }
         dpill.setOnClickListener { onOpenSettings() }
         val dlp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
-        dlp.setMargins(0, dp(28), dp(48), 0)
+        dlp.setMargins(0, p(50f), p(53f), 0)
         container.addView(dpill, dlp)
 
         root.addView(container, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         val handle = TopBarHandle(act, prefs, container, wp, dpill, avatar, wIcon, wTemp, wCond, wCity, glass)
-        wp.setOnClickListener { handle.refreshWeather(true) }
+        wp.setOnClickListener { WeatherPanel.show(act, prefs, handle.blurBmp) }
+        wp.setOnLongClickListener {
+            handle.refreshWeather(true)
+            true
+        }
         handle.refreshProfile()
         return handle
     }
