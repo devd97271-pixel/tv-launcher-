@@ -2,6 +2,7 @@ package com.myapp.tvlauncher
 
 import android.app.Activity
 import android.content.Intent
+import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
@@ -20,9 +21,11 @@ import androidx.recyclerview.widget.RecyclerView
 
 class RecentsActivity : Activity() {
 
-    private lateinit var prefs: android.content.SharedPreferences
+    private lateinit var prefs: SharedPreferences
     private lateinit var recycler: RecyclerView
-    private val items = ArrayList<String>()
+    private val recentPkgs = ArrayList<String>()
+
+    private fun px(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,7 +85,7 @@ class RecentsActivity : Activity() {
             }
             setOnClickListener {
                 RecentLog.clear(this@RecentsActivity)
-                items.clear()
+                recentPkgs.clear()
                 recycler.adapter?.notifyDataSetChanged()
             }
         }
@@ -103,12 +106,12 @@ class RecentsActivity : Activity() {
         root.addView(hint)
 
         setContentView(root)
-        loadItems()
+        loadRecentApps()
     }
 
-    private fun loadItems() {
-        items.clear()
-        items.addAll(RecentLog.list(this))
+    private fun loadRecentApps() {
+        recentPkgs.clear()
+        recentPkgs.addAll(RecentLog.list(this))
         recycler.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
                 val scale = when (prefs.getInt("recents_card", 1)) {
@@ -158,7 +161,7 @@ class RecentsActivity : Activity() {
             }
 
             override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-                val pkg = items[position]
+                val pkg = recentPkgs[position]
                 val box = holder.itemView as LinearLayout
                 val label = box.getChildAt(0) as TextView
                 val card = box.getChildAt(1) as FrameLayout
@@ -178,7 +181,7 @@ class RecentsActivity : Activity() {
                 }
             }
 
-            override fun getItemCount(): Int = items.size
+            override fun getItemCount(): Int = recentPkgs.size
         }
     }
 }
