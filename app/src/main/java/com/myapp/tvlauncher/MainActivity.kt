@@ -256,7 +256,11 @@ class MainActivity : Activity() {
             ev.x >= screenW * 0.72f &&
             ev.y <= screenH * 0.18f
         ) {
-            ControlCenterDialog.show(this) { showScreensaver() }
+            ControlCenterDialog.show(
+                this,
+                onOpenLauncherSettings = { openSettings() },
+                onTriggerStandby = { showScreensaver() }
+            )
             return true
         }
         gestures.onTouchEvent(ev)
@@ -799,7 +803,11 @@ class MainActivity : Activity() {
             }
         }
         if (code == KeyEvent.KEYCODE_MENU) {
-            ControlCenterDialog.show(this) { showScreensaver() }
+            ControlCenterDialog.show(
+                this,
+                onOpenLauncherSettings = { openSettings() },
+                onTriggerStandby = { showScreensaver() }
+            )
             return true
         }
         return false
@@ -1433,7 +1441,11 @@ class MainActivity : Activity() {
             SRow("Control Centre", Color.rgb(90, 200, 250),
                 onClick = {
                     closeSettings()
-                    ControlCenterDialog.show(this) { showScreensaver() }
+                    ControlCenterDialog.show(
+                        this,
+                        onOpenLauncherSettings = { openSettings() },
+                        onTriggerStandby = { showScreensaver() }
+                    )
                 }),
             SRow("Wi-Fi", Color.rgb(10, 132, 255),
                 value = { NetInfo.wifi(this) },
