@@ -173,15 +173,15 @@ object ControlCenterDialog {
         }
     }
 
-    private fun tileBg(ctx: Context, focused: Boolean, radiusDp: Int): GradientDrawable {
+    private fun glassTileBg(ctx: Context, focused: Boolean, radiusDp: Int): GradientDrawable {
         return GradientDrawable().apply {
             cornerRadius = ctx.px(radiusDp).toFloat()
             if (focused) {
-                setColor(Color.argb(250, 245, 245, 248))
+                setColor(Color.argb(248, 245, 245, 248))
                 setStroke(ctx.px(2), Color.WHITE)
             } else {
-                setColor(Color.argb(120, 46, 48, 56))
-                setStroke(ctx.px(1), Color.argb(75, 255, 255, 255))
+                setColor(Color.argb(72, 255, 255, 255))
+                setStroke(ctx.px(1), Color.argb(95, 255, 255, 255))
             }
         }
     }
@@ -198,12 +198,16 @@ object ControlCenterDialog {
         Toast.makeText(act, fallback, Toast.LENGTH_SHORT).show()
     }
 
-    fun show(act: Activity, onTriggerStandby: (() -> Unit)? = null) {
+    fun show(
+        act: Activity,
+        onOpenLauncherSettings: (() -> Unit)? = null,
+        onTriggerStandby: (() -> Unit)? = null
+    ) {
         val dialog = Dialog(act, android.R.style.Theme_Translucent_NoTitleBar)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
 
         val root = FrameLayout(act).apply {
-            setBackgroundColor(Color.argb(170, 8, 10, 16))
+            setBackgroundColor(Color.argb(115, 6, 8, 14))
             isClickable = true
             setOnClickListener { dialog.dismiss() }
         }
@@ -214,8 +218,8 @@ object ControlCenterDialog {
             setOnClickListener { }
             background = GradientDrawable().apply {
                 cornerRadius = act.px(28).toFloat()
-                setColor(Color.argb(215, 24, 26, 34))
-                setStroke(act.px(1), Color.argb(85, 255, 255, 255))
+                setColor(Color.argb(118, 28, 32, 44))
+                setStroke(act.px(1), Color.argb(115, 255, 255, 255))
             }
             setPadding(act.px(20), act.px(16), act.px(20), act.px(18))
             outlineProvider = object : ViewOutlineProvider() {
@@ -254,7 +258,7 @@ object ControlCenterDialog {
             isClickable = true
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.argb(90, 255, 255, 255))
+                setColor(Color.argb(95, 255, 255, 255))
             }
             val iv = CcIconView(act, IconKind.TOGGLE)
             addView(iv, FrameLayout.LayoutParams(act.px(20), act.px(20), Gravity.CENTER))
@@ -264,7 +268,11 @@ object ControlCenterDialog {
             }
             setOnClickListener {
                 dialog.dismiss()
-                openIntent(act, Intent(Settings.ACTION_DISPLAY_SETTINGS), Intent(Settings.ACTION_SETTINGS), fallback = "Display settings unavailable")
+                if (onOpenLauncherSettings != null) {
+                    onOpenLauncherSettings()
+                } else {
+                    openIntent(act, Intent(Settings.ACTION_DISPLAY_SETTINGS), Intent(Settings.ACTION_SETTINGS), fallback = "Settings unavailable")
+                }
             }
         }
         topBar.addView(quickBtn, LinearLayout.LayoutParams(act.px(32), act.px(32)).apply {
@@ -291,7 +299,11 @@ object ControlCenterDialog {
             }
             setOnClickListener {
                 dialog.dismiss()
-                openIntent(act, Intent(Settings.ACTION_SETTINGS), fallback = "Settings unavailable")
+                if (onOpenLauncherSettings != null) {
+                    onOpenLauncherSettings()
+                } else {
+                    openIntent(act, Intent(Settings.ACTION_SETTINGS), fallback = "Settings unavailable")
+                }
             }
         }
         topBar.addView(avatarBtn, LinearLayout.LayoutParams(act.px(32), act.px(32)))
@@ -323,7 +335,7 @@ object ControlCenterDialog {
             addView(txt)
 
             fun style(has: Boolean) {
-                background = tileBg(act, has, 22)
+                background = glassTileBg(act, has, 22)
                 val fg = if (has) Color.rgb(18, 20, 26) else Color.WHITE
                 icon.tintColor = fg
                 txt.setTextColor(fg)
@@ -377,7 +389,7 @@ object ControlCenterDialog {
             box.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
             fun style(has: Boolean) {
-                box.background = tileBg(act, has, 20)
+                box.background = glassTileBg(act, has, 20)
                 val fg = if (has) Color.rgb(18, 20, 26) else Color.WHITE
                 val sf = if (has) Color.argb(175, 18, 20, 26) else Color.argb(165, 255, 255, 255)
                 ic.tintColor = fg
@@ -408,7 +420,7 @@ object ControlCenterDialog {
             bottomMargin = act.px(10)
         })
 
-        // Middle pills: Inputs + Settings
+        // Middle pills: Inputs + Launcher Settings
         val midRow = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -433,7 +445,7 @@ object ControlCenterDialog {
             pill.addView(tv)
 
             fun style(has: Boolean) {
-                pill.background = tileBg(act, has, 20)
+                pill.background = glassTileBg(act, has, 20)
                 val fg = if (has) Color.rgb(18, 20, 26) else Color.WHITE
                 ic.tintColor = fg
                 tv.setTextColor(fg)
@@ -454,7 +466,11 @@ object ControlCenterDialog {
 
         val settingsBtn = makePill(IconKind.SETTINGS, "Settings") {
             dialog.dismiss()
-            openIntent(act, Intent(Settings.ACTION_SETTINGS), fallback = "Settings unavailable")
+            if (onOpenLauncherSettings != null) {
+                onOpenLauncherSettings()
+            } else {
+                openIntent(act, Intent(Settings.ACTION_SETTINGS), fallback = "Settings unavailable")
+            }
         }
         midRow.addView(settingsBtn, LinearLayout.LayoutParams(0, act.px(52), 1f))
 
@@ -477,7 +493,7 @@ object ControlCenterDialog {
             btn.addView(ic, FrameLayout.LayoutParams(act.px(24), act.px(24), Gravity.CENTER))
 
             fun style(has: Boolean) {
-                btn.background = tileBg(act, has, 999)
+                btn.background = glassTileBg(act, has, 999)
                 ic.tintColor = if (has) Color.rgb(18, 20, 26) else Color.WHITE
                 btn.animate().scaleX(if (has) 1.12f else 1f).scaleY(if (has) 1.12f else 1f).setDuration(120).start()
             }
@@ -503,8 +519,10 @@ object ControlCenterDialog {
 
         panel.addView(bottomRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        val panelW = minOf((act.resources.displayMetrics.widthPixels * 0.42f).toInt(), act.px(430))
-        root.addView(panel, FrameLayout.LayoutParams(panelW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        val panelW = minOf((act.resources.displayMetrics.widthPixels * 0.44f).toInt(), act.px(440))
+        root.addView(panel, FrameLayout.LayoutParams(panelW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL).apply {
+            marginEnd = act.px(28)
+        })
 
         dialog.setContentView(root)
         dialog.window?.apply {
