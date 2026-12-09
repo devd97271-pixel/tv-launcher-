@@ -49,7 +49,6 @@ class RecentsActivity : Activity() {
             clipChildren = false
         }
 
-        // Top-left title: Recent Apps
         val title = TextView(this).apply {
             text = "Recent Apps"
             textSize = 28f
@@ -60,7 +59,6 @@ class RecentsActivity : Activity() {
             setMargins(px(54), px(34), 0, 0)
         })
 
-        // Top-right RAM usage pill
         val pill = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
@@ -100,7 +98,6 @@ class RecentsActivity : Activity() {
             setMargins(0, px(32), px(54), 0)
         })
 
-        // Horizontal carousel of recent cards
         hsv = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             clipChildren = false
@@ -215,7 +212,6 @@ class RecentsActivity : Activity() {
             clipChildren = false
         }
 
-        // App icon + app title above card (matches video)
         val head = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -241,7 +237,6 @@ class RecentsActivity : Activity() {
             marginStart = px(4)
         })
 
-        // Main card surface
         val card = FrameLayout(this).apply {
             tag = pkg
             isFocusable = true
@@ -392,7 +387,7 @@ class RecentsActivity : Activity() {
                     .scaleX(0.85f)
                     .scaleY(0.85f)
                     .alpha(0f)
-                    .setDelay((i * 35L).coerceAtMost(210L))
+                    .setStartDelay((i * 35L).coerceAtMost(210L))
                     .setDuration(240L)
                     .start()
             }
