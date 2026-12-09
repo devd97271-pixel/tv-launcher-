@@ -49,9 +49,6 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
-import java.util.Calendar
-import kotlin.math.cos
-import kotlin.math.sin
 
 data class AppItem(val pkg: String, val label: String, val banner: Drawable?, val icon: Drawable?)
 
@@ -66,7 +63,8 @@ class SRow(
     val color: Int,
     val value: () -> String = { "" },
     val toggle: (() -> Boolean)? = null,
-    val onClick: () -> Unit = {}
+    val onClick: () -> Unit = {},
+    val icon: String? = null
 )
 
 class SPage(val title: String, val header: (() -> View)? = null, val rows: () -> List<SRow>)
@@ -88,69 +86,6 @@ class ChevronView(ctx: Context) : View(ctx) {
     }
 }
 
-class AnalogClockView(ctx: Context) : View(ctx) {
-    var accent: Int = Color.WHITE
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val tick = object : Runnable {
-        override fun run() {
-            invalidate()
-            postDelayed(this, 1000)
-        }
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        post(tick)
-    }
-
-    override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow()
-        removeCallbacks(tick)
-    }
-
-    private fun hand(c: Canvas, cx: Float, cy: Float, deg: Float, len: Float, w: Float, col: Int) {
-        val a = Math.toRadians(deg.toDouble())
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = w
-        p.color = col
-        c.drawLine(cx, cy, cx + sin(a).toFloat() * len, cy - cos(a).toFloat() * len, p)
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val cx = width / 2f
-        val cy = height / 2f
-        val r = minOf(cx, cy) * 0.95f
-        p.strokeCap = Paint.Cap.ROUND
-        p.style = Paint.Style.STROKE
-        p.color = Color.argb(200, 255, 255, 255)
-        p.strokeWidth = r * 0.02f
-        for (i in 0 until 12) {
-            val a = Math.toRadians(i * 30.0)
-            val sn = sin(a).toFloat()
-            val cs = cos(a).toFloat()
-            canvas.drawLine(cx + sn * r * 0.9f, cy - cs * r * 0.9f, cx + sn * r, cy - cs * r, p)
-        }
-        p.style = Paint.Style.FILL
-        p.textAlign = Paint.Align.CENTER
-        p.textSize = r * 0.2f
-        p.color = Color.WHITE
-        canvas.drawText("12", cx, cy - r * 0.74f + p.textSize * 0.35f, p)
-        canvas.drawText("3", cx + r * 0.74f, cy + p.textSize * 0.35f, p)
-        canvas.drawText("6", cx, cy + r * 0.74f + p.textSize * 0.35f, p)
-        canvas.drawText("9", cx - r * 0.74f, cy + p.textSize * 0.35f, p)
-        val cal = Calendar.getInstance()
-        val hr = cal.get(Calendar.HOUR)
-        val mn = cal.get(Calendar.MINUTE)
-        val sec = cal.get(Calendar.SECOND)
-        hand(canvas, cx, cy, (hr + mn / 60f) * 30f, r * 0.5f, r * 0.05f, Color.WHITE)
-        hand(canvas, cx, cy, (mn + sec / 60f) * 6f, r * 0.78f, r * 0.035f, Color.WHITE)
-        hand(canvas, cx, cy, sec * 6f, r * 0.85f, r * 0.015f, accent)
-        p.style = Paint.Style.FILL
-        p.color = accent
-        canvas.drawCircle(cx, cy, r * 0.03f, p)
-    }
-}
-
 class MainActivity : Activity() {
 
     companion object {
@@ -159,19 +94,19 @@ class MainActivity : Activity() {
         const val REQ_WALL = 2
         const val REQ_SAVER = 3
         const val MAX_FAVS = 6
+        const val DEFAULT_STYLE = 4
     }
 
     private lateinit var prefs: SharedPreferences
     private lateinit var root: FrameLayout
+    private lateinit var bar: TopBarHandle
     private lateinit var wallpaperView: ImageView
     private lateinit var blurView: ImageView
     private lateinit var allBg: ImageView
     private lateinit var glassTint: View
     private lateinit var dockHolder: FrameLayout
     private lateinit var caretView: View
-    private lateinit var topBar: LinearLayout
     private lateinit var homeRow: LinearLayout
-    private lateinit var gearView: ImageView
     private lateinit var allAppsRecycler: RecyclerView
     private lateinit var settingsLayer: FrameLayout
     private lateinit var settingsTitle: TextView
@@ -199,13 +134,14 @@ class MainActivity : Activity() {
 
     private val fontNames = listOf("Thin", "Light", "Regular", "Medium", "Bold", "Black", "Condensed", "Serif", "Mono", "Casual", "Cursive", "Custom file")
     private val posNames = listOf("Center", "Bottom left", "Bottom right", "Top left", "Top right")
-    private val styleNames = listOf("Digital", "Float", "Analogue", "Date")
+    private val styleNames = listOf("Digital", "Float", "Analogue", "Date", "Two Widgets")
     private val colorNames = listOf("White", "Teal", "Red", "Orange", "Blue", "Pink")
     private val colorValues = listOf(
         Color.rgb(255, 255, 255), Color.rgb(64, 224, 200), Color.rgb(255, 69, 58),
         Color.rgb(255, 159, 10), Color.rgb(10, 132, 255), Color.rgb(255, 105, 180)
     )
     private val glassNames = listOf("Dark", "Light", "Clear")
+    private val sizeNames = listOf("Small", "Medium", "Large")
     private val idleValues = listOf(1, 3, 5, 10)
     private val idleLabels = listOf("1 minute", "3 minutes", "5 minutes", "10 minutes")
 
@@ -285,6 +221,8 @@ class MainActivity : Activity() {
             applyGlass()
             refreshIcons()
         }
+        bar.refreshProfile()
+        bar.refreshWeather(false)
         resetIdle()
     }
 
@@ -328,13 +266,6 @@ class MainActivity : Activity() {
         override fun getOutline(view: View, outline: Outline) {
             outline.setRoundRect(0, 0, view.width, view.height, r.toFloat())
         }
-    }
-
-    private fun circleBg(): GradientDrawable {
-        val g = GradientDrawable()
-        g.shape = GradientDrawable.OVAL
-        g.setColor(Color.argb(70, 255, 255, 255))
-        return g
     }
 
     private fun cardBg(): GradientDrawable {
@@ -396,39 +327,8 @@ class MainActivity : Activity() {
         glp.topMargin = gridTopAll
         root.addView(allAppsRecycler, glp)
 
-        // top right pill: time + small settings icon
-        topBar = LinearLayout(this)
-        topBar.orientation = LinearLayout.HORIZONTAL
-        topBar.gravity = Gravity.CENTER_VERTICAL
-        topBar.setPadding(dp(18), dp(5), dp(6), dp(5))
-        val pill = GradientDrawable()
-        pill.cornerRadius = dp(30).toFloat()
-        pill.setColor(Color.argb(95, 20, 22, 30))
-        pill.setStroke(dp(1), Color.argb(70, 255, 255, 255))
-        topBar.background = pill
-        val clock = TextClock(this)
-        clock.format12Hour = "h:mm a"
-        clock.format24Hour = "HH:mm"
-        clock.textSize = 18f
-        clock.setTextColor(Color.WHITE)
-        topBar.addView(clock)
-        gearView = ImageView(this)
-        gearView.setImageResource(android.R.drawable.ic_menu_preferences)
-        gearView.setColorFilter(Color.WHITE)
-        gearView.setPadding(dp(6), dp(6), dp(6), dp(6))
-        gearView.isFocusable = true
-        gearView.isClickable = true
-        gearView.setOnClickListener { openSettings() }
-        gearView.setOnFocusChangeListener { v, has ->
-            v.animate().scaleX(if (has) 1.2f else 1f).scaleY(if (has) 1.2f else 1f).setDuration(120).start()
-            v.background = if (has) circleBg() else null
-        }
-        val gl = LinearLayout.LayoutParams(dp(34), dp(34))
-        gl.marginStart = dp(12)
-        topBar.addView(gearView, gl)
-        val tlp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
-        tlp.setMargins(0, dp(28), dp(48), 0)
-        root.addView(topBar, tlp)
+        // weather pill (left) and date/time pill with avatar (right)
+        bar = TopBar.install(this, root, prefs, screenW, screenH) { openSettings() }
 
         // glass dock with the 6 favourites
         dockHolder = FrameLayout(this)
@@ -536,15 +436,17 @@ class MainActivity : Activity() {
     }
 
     private fun applyGlass() {
+        val mode = prefs.getInt("glass", 0)
         val g = GradientDrawable()
         g.cornerRadius = dp(34).toFloat()
-        when (prefs.getInt("glass", 0)) {
+        when (mode) {
             0 -> g.setColor(Color.argb(105, 18, 20, 28))
             1 -> g.setColor(Color.argb(80, 255, 255, 255))
             else -> g.setColor(Color.argb(26, 255, 255, 255))
         }
         g.setStroke(dp(1), Color.argb(100, 255, 255, 255))
         glassTint.background = g
+        bar.setGlass(mode)
     }
 
     // ---------------------------------------------------------------- All apps open / close
@@ -558,8 +460,8 @@ class MainActivity : Activity() {
         allAppsRecycler.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         allAppsRecycler.animate().translationY(0f).alpha(1f).setDuration(dur).setInterpolator(ip).start()
         allBg.animate().alpha(1f).setDuration(dur).start()
-        topBar.animate().alpha(0f).setDuration(200).start()
-        gearView.isFocusable = false
+        bar.container.animate().alpha(0f).setDuration(200).start()
+        bar.setFocusable(false)
         caretView.animate().alpha(1f).setDuration(dur).start()
         allAppsRecycler.scrollToPosition(0)
         allAppsRecycler.post { allAppsRecycler.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
@@ -575,8 +477,8 @@ class MainActivity : Activity() {
         allAppsRecycler.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         allAppsRecycler.animate().translationY(peekShift).alpha(0.55f).setDuration(dur).setInterpolator(ip).start()
         allBg.animate().alpha(0f).setDuration(dur).start()
-        topBar.animate().alpha(1f).setDuration(dur).start()
-        gearView.isFocusable = true
+        bar.container.animate().alpha(1f).setDuration(dur).start()
+        bar.setFocusable(true)
         caretView.animate().alpha(0f).setDuration(200).start()
         homeRow.getChildAt(0)?.requestFocus()
     }
@@ -863,6 +765,14 @@ class MainActivity : Activity() {
         } catch (e: Exception) { toast("Cannot uninstall this app") }
     }
 
+    private fun openSystem(action: String) {
+        try {
+            val i = Intent(action)
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(i)
+        } catch (e: Exception) { toast("Not available on this device") }
+    }
+
     private fun refreshIcons() {
         iconCache.evictAll()
         gridAdapter.notifyItemRangeChanged(0, gridAdapter.itemCount)
@@ -871,30 +781,10 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- remote keys
 
-    // old per-app button assignments (digits / colour buttons) keep working
-    private fun keyName(code: Int): String? = when (code) {
-        in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> (code - KeyEvent.KEYCODE_0).toString()
-        in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> (code - KeyEvent.KEYCODE_NUMPAD_0).toString()
-        KeyEvent.KEYCODE_PROG_RED -> "RED"
-        KeyEvent.KEYCODE_PROG_GREEN -> "GREEN"
-        KeyEvent.KEYCODE_PROG_YELLOW -> "YELLOW"
-        KeyEvent.KEYCODE_PROG_BLUE -> "BLUE"
-        else -> null
-    }
-
     private fun handleKey(code: Int): Boolean {
         if (Remap.handle(this, code)) return true
-        val name = keyName(code)
-        if (name != null) {
-            val pkg = prefs.getString("key_$name", null)
-            if (pkg != null) {
-                launchPackage(pkg)
-                return true
-            }
-            return false
-        }
         if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
-            if (!allMode && currentFocus !== gearView) {
+            if (!allMode && !bar.owns(currentFocus)) {
                 enterAll()
                 return true
             }
@@ -1015,7 +905,7 @@ class MainActivity : Activity() {
                 c
             }
             2 -> {
-                val a = AnalogClockView(this)
+                val a = WidgetClockView(this)
                 a.accent = accent
                 val size = (300 * scale * resources.displayMetrics.density).toInt()
                 a.layoutParams = FrameLayout.LayoutParams(size, size)
@@ -1040,6 +930,7 @@ class MainActivity : Activity() {
                 box.addView(num, LinearLayout.LayoutParams(-2, -2))
                 box
             }
+            4 -> TwoWidgets.build(this, scale, accent)
             else -> {
                 val c = TextClock(this)
                 c.format12Hour = "h:mm"
@@ -1055,7 +946,9 @@ class MainActivity : Activity() {
 
     private fun applySaverClockStyle() {
         saverClockHost.removeAllViews()
-        val v = buildClockView(prefs.getInt("clock_style", 0), 1f)
+        // on small screens (phones) shrink the clock so it fits
+        val fit = minOf(1f, screenH / dp(440).toFloat())
+        val v = buildClockView(prefs.getInt("clock_style", DEFAULT_STYLE), fit)
         saverClockHost.addView(v, v.layoutParams ?: FrameLayout.LayoutParams(-2, -2))
         val lp = saverClockHost.layoutParams as FrameLayout.LayoutParams
         lp.gravity = posGravity(prefs.getInt("clock_pos", 0))
@@ -1376,7 +1269,7 @@ class MainActivity : Activity() {
         row.isClickable = true
 
         val ic = TextView(this)
-        ic.text = r.title.take(1)
+        ic.text = r.icon ?: r.title.take(1)
         ic.textSize = 18f
         ic.setTextColor(Color.WHITE)
         ic.typeface = Typeface.DEFAULT_BOLD
@@ -1454,7 +1347,7 @@ class MainActivity : Activity() {
         bg.setImageBitmap(wallBmp)
         card.addView(bg, FrameLayout.LayoutParams(-1, -1))
         val host = FrameLayout(this)
-        val v = buildClockView(prefs.getInt("clock_style", 0), 0.3f)
+        val v = buildClockView(prefs.getInt("clock_style", DEFAULT_STYLE), 0.3f)
         host.addView(v, v.layoutParams ?: FrameLayout.LayoutParams(-2, -2))
         val hlp = FrameLayout.LayoutParams(-2, -2, posGravity(prefs.getInt("clock_pos", 0)))
         hlp.setMargins(dp(14), dp(10), dp(14), dp(10))
@@ -1465,15 +1358,82 @@ class MainActivity : Activity() {
         return card
     }
 
+    private fun showProfileMenu() {
+        val m = ArrayList<MenuItem>()
+        m.add(MenuItem("Change name") {
+            val et = EditText(this)
+            et.setText(Profile.name(prefs))
+            et.setSelectAllOnFocus(true)
+            et.setSingleLine()
+            show(AlertDialog.Builder(this).setTitle("Your Name").setView(et)
+                .setPositiveButton("OK") { _, _ ->
+                    val n = et.text.toString().trim()
+                    if (n.isNotEmpty()) prefs.edit().putString("profile_name", n).apply()
+                    bar.refreshProfile()
+                    refreshSettings()
+                }
+                .setNegativeButton("Cancel", null))
+        })
+        m.add(MenuItem("Change avatar") {
+            showMenu("Avatar", Profile.avatars.mapIndexed { i, e ->
+                MenuItem(e) {
+                    prefs.edit().putInt("profile_avatar", i).apply()
+                    bar.refreshProfile()
+                    refreshSettings()
+                }
+            })
+        })
+        showMenu("Profile", m)
+    }
+
+    private fun askWeatherCity() {
+        val et = EditText(this)
+        et.setText(prefs.getString("weather_city", "") ?: "")
+        et.setSelectAllOnFocus(true)
+        et.setSingleLine()
+        show(AlertDialog.Builder(this).setTitle("Search City").setView(et)
+            .setPositiveButton("Search") { _, _ ->
+                val c = et.text.toString().trim()
+                if (c.isNotEmpty()) {
+                    prefs.edit().putString("weather_city", c).putString("weather_mode", "city").apply()
+                    bar.refreshWeather(true)
+                    refreshSettings()
+                }
+            }
+            .setNegativeButton("Cancel", null))
+    }
+
+    private fun setWeatherMode(mode: String) {
+        prefs.edit().putString("weather_mode", mode).apply()
+        bar.refreshWeather(true)
+        refreshSettings()
+    }
+
+    private fun setWeatherUnit(unit: String) {
+        prefs.edit().putString("weather_unit", unit).apply()
+        bar.refreshWeather(true)
+        refreshSettings()
+    }
+
     private fun rootPage() = SPage("Settings", rows = {
         listOf(
-            SRow("Home Screen", Color.rgb(10, 132, 255), onClick = { pushPage(homePage()) }),
+            SRow("Profile", Color.rgb(10, 132, 255),
+                value = { Profile.name(prefs) },
+                icon = Profile.avatar(prefs),
+                onClick = { showProfileMenu() }),
+            SRow("Wi-Fi", Color.rgb(10, 132, 255),
+                value = { NetInfo.wifi(this) },
+                onClick = { openSystem(Settings.ACTION_WIFI_SETTINGS) }),
+            SRow("Bluetooth", Color.rgb(10, 132, 255),
+                value = { NetInfo.bluetooth(this) },
+                onClick = { openSystem(Settings.ACTION_BLUETOOTH_SETTINGS) }),
+            SRow("Home Screen", Color.rgb(88, 86, 214), onClick = { pushPage(homePage()) }),
+            SRow("Recent Apps", Color.rgb(255, 159, 10), onClick = { pushPage(recentsPage()) }),
+            SRow("Status Bar & Weather", Color.rgb(90, 200, 250), onClick = { pushPage(weatherPage()) }),
             SRow("StandBy Mode", Color.rgb(255, 159, 10),
                 value = { if (prefs.getInt("idle_min", 3) > 0) "On" else "Off" },
                 onClick = { pushPage(standbyPage()) }),
             SRow("Button Remap", Color.rgb(48, 176, 199), onClick = { startActivity(Intent(this, RemapActivity::class.java)) }),
-            SRow("Recent Apps", Color.rgb(255, 159, 10), onClick = { startActivity(Intent(this, RecentsActivity::class.java)) }),
-            SRow("Run Setup Again", Color.rgb(142, 142, 147), onClick = { startActivity(Intent(this, SetupActivity::class.java)) }),
             SRow("Auto-start App", Color.rgb(175, 82, 222),
                 value = { prefs.getString("autostart", null)?.let { labelFor(it) } ?: "None" },
                 onClick = {
@@ -1484,7 +1444,67 @@ class MainActivity : Activity() {
                         refreshSettings()
                     }
                 }),
-            SRow("About", Color.rgb(142, 142, 147), value = { "Pixel TV 1.5" })
+            SRow("Run Setup Again", Color.rgb(142, 142, 147), onClick = { startActivity(Intent(this, SetupActivity::class.java)) }),
+            SRow("About", Color.rgb(142, 142, 147), value = { "Pixel TV 1.6" })
+        )
+    })
+
+    private fun recentsPage() = SPage("Recent Apps", rows = {
+        listOf(
+            SRow("Open Recent Apps", Color.rgb(255, 159, 10),
+                onClick = { startActivity(Intent(this, RecentsActivity::class.java)) }),
+            SRow("Card Size", Color.rgb(10, 132, 255),
+                value = { sizeNames[prefs.getInt("recents_card", 1).coerceIn(0, sizeNames.size - 1)] },
+                onClick = {
+                    showMenu("Card Size", sizeNames.mapIndexed { i, n ->
+                        MenuItem(n) {
+                            prefs.edit().putInt("recents_card", i).apply()
+                            refreshSettings()
+                        }
+                    })
+                }),
+            SRow("RAM Usage", Color.rgb(52, 199, 89),
+                toggle = { prefs.getBoolean("recents_ram", true) },
+                onClick = {
+                    prefs.edit().putBoolean("recents_ram", !prefs.getBoolean("recents_ram", true)).apply()
+                    refreshSettings()
+                })
+        )
+    })
+
+    private fun weatherPage() = SPage("Status Bar & Weather", rows = {
+        listOf(
+            SRow("Weather Pill", Color.rgb(90, 200, 250),
+                value = {
+                    when (prefs.getString("weather_mode", "auto")) {
+                        "off" -> "Off"
+                        "city" -> "City"
+                        else -> "My Location"
+                    }
+                },
+                onClick = {
+                    showMenu("Weather", listOf(
+                        MenuItem("Use My Location") { setWeatherMode("auto") },
+                        MenuItem("Choose City\u2026") { askWeatherCity() },
+                        MenuItem("Don't Show Weather") { setWeatherMode("off") }
+                    ))
+                }),
+            SRow("City", Color.rgb(48, 176, 199),
+                value = { prefs.getString("weather_city", "") ?: "" },
+                onClick = { askWeatherCity() }),
+            SRow("Temperature Unit", Color.rgb(255, 159, 10),
+                value = { if (prefs.getString("weather_unit", "c") == "f") "\u00B0F" else "\u00B0C" },
+                onClick = {
+                    showMenu("Unit", listOf(
+                        MenuItem("Celsius") { setWeatherUnit("c") },
+                        MenuItem("Fahrenheit") { setWeatherUnit("f") }
+                    ))
+                }),
+            SRow("Refresh Now", Color.rgb(52, 199, 89),
+                onClick = {
+                    bar.refreshWeather(true)
+                    toast("Updating weather\u2026")
+                })
         )
     })
 
@@ -1556,7 +1576,7 @@ class MainActivity : Activity() {
                     })
                 }),
             SRow("Style", Color.rgb(10, 132, 255),
-                value = { styleNames[prefs.getInt("clock_style", 0).coerceIn(0, styleNames.size - 1)] },
+                value = { styleNames[prefs.getInt("clock_style", DEFAULT_STYLE).coerceIn(0, styleNames.size - 1)] },
                 onClick = {
                     showMenu("Style", styleNames.mapIndexed { i, n ->
                         MenuItem(n) {
@@ -1742,12 +1762,14 @@ class MainActivity : Activity() {
             wallpaperView.setImageDrawable(null)
             blurView.setImageDrawable(null)
             allBg.setImageDrawable(null)
+            bar.setBlur(null)
             return
         }
         wallpaperView.setImageBitmap(bmp)
         val bl = makeBlur(bmp)
         blurView.setImageBitmap(bl)
         allBg.setImageBitmap(bl)
+        bar.setBlur(bl)
     }
 
     // cheap blur: shrink the wallpaper to a tiny bitmap and box-blur it, it gets scaled back up on screen
