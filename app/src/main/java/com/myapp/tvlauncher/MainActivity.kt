@@ -250,6 +250,15 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.action == MotionEvent.ACTION_UP &&
+            !saverShowing &&
+            settingsLayer.visibility != View.VISIBLE &&
+            ev.x >= screenW * 0.72f &&
+            ev.y <= screenH * 0.18f
+        ) {
+            ControlCenterDialog.show(this) { showScreensaver() }
+            return true
+        }
         gestures.onTouchEvent(ev)
         return super.dispatchTouchEvent(ev)
     }
@@ -413,7 +422,7 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this)
         settingsList = LinearLayout(this)
         settingsList.orientation = LinearLayout.VERTICAL
-        scroll.addView(settingsList, FrameLayout.LayoutParams(-1, -2))
+        scroll.addView(settingsList, LinearLayout.LayoutParams(-1, -2))
         right.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val rlp = FrameLayout.LayoutParams((screenW * 0.60f).toInt(), -1, Gravity.END)
         rlp.setMargins(0, dp(36), dp(50), dp(36))
@@ -790,7 +799,7 @@ class MainActivity : Activity() {
             }
         }
         if (code == KeyEvent.KEYCODE_MENU) {
-            openSettings()
+            ControlCenterDialog.show(this) { showScreensaver() }
             return true
         }
         return false
@@ -1421,6 +1430,11 @@ class MainActivity : Activity() {
                 value = { Profile.name(prefs) },
                 icon = Profile.avatar(prefs),
                 onClick = { showProfileMenu() }),
+            SRow("Control Centre", Color.rgb(90, 200, 250),
+                onClick = {
+                    closeSettings()
+                    ControlCenterDialog.show(this) { showScreensaver() }
+                }),
             SRow("Wi-Fi", Color.rgb(10, 132, 255),
                 value = { NetInfo.wifi(this) },
                 onClick = { openSystem(Settings.ACTION_WIFI_SETTINGS) }),
