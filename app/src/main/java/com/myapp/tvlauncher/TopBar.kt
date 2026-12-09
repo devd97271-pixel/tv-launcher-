@@ -320,7 +320,7 @@ class GlassDrawable(
     private val radius: Float
 ) : Drawable() {
     var blur: Bitmap? = null
-    var tint: Int = Color.argb(110, 18, 20, 28)
+    var glassTint: Int = Color.argb(110, 18, 20, 28)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
@@ -347,7 +347,7 @@ class GlassDrawable(
             m.postTranslate(dx, dy)
             c.drawBitmap(bmp, m, paint)
         }
-        c.drawColor(tint)
+        c.drawColor(glassTint)
         c.restore()
         val focused = host.isFocused
         line.style = Paint.Style.STROKE
@@ -399,7 +399,7 @@ class TopBarHandle(
             else -> Color.argb(30, 255, 255, 255)
         }
         for (g in glass) {
-            g.tint = c
+            g.glassTint = c
             g.invalidateSelf()
         }
     }
