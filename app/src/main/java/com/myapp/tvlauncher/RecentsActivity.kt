@@ -23,7 +23,7 @@ class RecentsActivity : Activity() {
 
     private lateinit var prefs: SharedPreferences
     private lateinit var recycler: RecyclerView
-    private val recentList = ArrayList<String>()
+    private val recentItems = ArrayList<String>()
 
     private fun px(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -85,7 +85,7 @@ class RecentsActivity : Activity() {
             }
             setOnClickListener {
                 RecentLog.clear(this@RecentsActivity)
-                recentList.clear()
+                recentItems.clear()
                 recycler.adapter?.notifyDataSetChanged()
             }
         }
@@ -106,12 +106,14 @@ class RecentsActivity : Activity() {
         root.addView(hint)
 
         setContentView(root)
-        bindRecents()
+        populateRecents()
     }
 
-    private fun bindRecents() {
-        recentList.clear()
-        recentList.addAll(RecentLog.list(this))
+    private fun populateRecents() {
+        recentItems.clear()
+        val fetched = RecentLog.list(this)
+        recentItems.addAll(fetched)
+
         recycler.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
                 val scale = when (prefs.getInt("recents_card", 1)) {
@@ -161,7 +163,7 @@ class RecentsActivity : Activity() {
             }
 
             override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-                val pkg = recentList[position]
+                val pkg = recentItems[position]
                 val box = holder.itemView as LinearLayout
                 val label = box.getChildAt(0) as TextView
                 val card = box.getChildAt(1) as FrameLayout
@@ -181,7 +183,7 @@ class RecentsActivity : Activity() {
                 }
             }
 
-            override fun getItemCount(): Int = recentList.size
+            override fun getItemCount(): Int = recentItems.size
         }
     }
 }
