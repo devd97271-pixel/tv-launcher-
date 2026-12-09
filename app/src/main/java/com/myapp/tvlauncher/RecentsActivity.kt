@@ -23,7 +23,7 @@ class RecentsActivity : Activity() {
 
     private lateinit var prefs: SharedPreferences
     private lateinit var recycler: RecyclerView
-    private val recentItems = ArrayList<String>()
+    private val recentPackages = ArrayList<String>()
 
     private fun px(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -84,8 +84,12 @@ class RecentsActivity : Activity() {
                 setStroke(px(1), Color.argb(120, 255, 255, 255))
             }
             setOnClickListener {
-                RecentLog.clear(this@RecentsActivity)
-                recentItems.clear()
+                try {
+                    RecentLog.clear(this@RecentsActivity)
+                } catch (_: Exception) {
+                }
+                prefs.edit().remove("recents").remove("recent_apps").apply()
+                recentPackages.clear()
                 recycler.adapter?.notifyDataSetChanged()
             }
         }
@@ -106,13 +110,19 @@ class RecentsActivity : Activity() {
         root.addView(hint)
 
         setContentView(root)
-        populateRecents()
+        loadRecents()
     }
 
-    private fun populateRecents() {
-        recentItems.clear()
-        val fetched = RecentLog.list(this)
-        recentItems.addAll(fetched)
+    private fun readSavedRecents(): List<String> {
+        val raw = prefs.getString("recents", null)
+            ?: prefs.getString("recent_apps", null)
+            ?: ""
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    private fun loadRecents() {
+        recentPackages.clear()
+        recentPackages.addAll(readSavedRecents())
 
         recycler.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -163,7 +173,7 @@ class RecentsActivity : Activity() {
             }
 
             override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-                val pkg = recentItems[position]
+                val pkg = recentPackages[position]
                 val box = holder.itemView as LinearLayout
                 val label = box.getChildAt(0) as TextView
                 val card = box.getChildAt(1) as FrameLayout
@@ -183,7 +193,7 @@ class RecentsActivity : Activity() {
                 }
             }
 
-            override fun getItemCount(): Int = recentItems.size
+            override fun getItemCount(): Int = recentPackages.size
         }
     }
 }
