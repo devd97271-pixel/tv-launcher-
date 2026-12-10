@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -23,7 +24,7 @@ class RecentsActivity : Activity() {
 
     private lateinit var prefs: SharedPreferences
     private lateinit var recycler: RecyclerView
-    private val recentPackages = ArrayList<String>()
+    private val recentItems = ArrayList<String>()
 
     private fun px(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -84,12 +85,8 @@ class RecentsActivity : Activity() {
                 setStroke(px(1), Color.argb(120, 255, 255, 255))
             }
             setOnClickListener {
-                try {
-                    RecentLog.clear(this@RecentsActivity)
-                } catch (_: Exception) {
-                }
-                prefs.edit().remove("recents").remove("recent_apps").apply()
-                recentPackages.clear()
+                RecentLog.clear(this@RecentsActivity)
+                recentItems.clear()
                 recycler.adapter?.notifyDataSetChanged()
             }
         }
@@ -113,17 +110,17 @@ class RecentsActivity : Activity() {
         loadRecents()
     }
 
-    private fun readSavedRecents(): List<String> {
-        val raw = prefs.getString("recents", null)
-            ?: prefs.getString("recent_apps", null)
-            ?: ""
-        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    private fun removeAt(pos: Int) {
+        if (pos !in recentItems.indices) return
+        val pkg = recentItems[pos]
+        RecentLog.remove(this, pkg)
+        recentItems.removeAt(pos)
+        recycler.adapter?.notifyItemRemoved(pos)
     }
 
     private fun loadRecents() {
-        recentPackages.clear()
-        recentPackages.addAll(readSavedRecents())
-
+        recentItems.clear()
+        recentItems.addAll(RecentLog.list(this))
         recycler.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
                 val scale = when (prefs.getInt("recents_card", 1)) {
@@ -150,6 +147,7 @@ class RecentsActivity : Activity() {
                     layoutParams = LinearLayout.LayoutParams(cardW, cardH)
                     isFocusable = true
                     isClickable = true
+                    isLongClickable = true
                     background = GradientDrawable().apply {
                         cornerRadius = px(16).toFloat()
                         setColor(Color.argb(95, 255, 255, 255))
@@ -173,7 +171,7 @@ class RecentsActivity : Activity() {
             }
 
             override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-                val pkg = recentPackages[position]
+                val pkg = recentItems[position]
                 val box = holder.itemView as LinearLayout
                 val label = box.getChildAt(0) as TextView
                 val card = box.getChildAt(1) as FrameLayout
@@ -185,6 +183,20 @@ class RecentsActivity : Activity() {
                 } catch (_: Exception) {
                     label.text = pkg
                 }
+                card.setOnKeyListener { _, keyCode, event ->
+                    if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                        val p = holder.bindingAdapterPosition
+                        if (p != RecyclerView.NO_POSITION) removeAt(p)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                card.setOnLongClickListener {
+                    val p = holder.bindingAdapterPosition
+                    if (p != RecyclerView.NO_POSITION) removeAt(p)
+                    true
+                }
                 card.setOnClickListener {
                     packageManager.getLaunchIntentForPackage(pkg)?.let {
                         it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -193,7 +205,7 @@ class RecentsActivity : Activity() {
                 }
             }
 
-            override fun getItemCount(): Int = recentPackages.size
+            override fun getItemCount(): Int = recentItems.size
         }
     }
 }
