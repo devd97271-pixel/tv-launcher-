@@ -250,17 +250,18 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.action == MotionEvent.ACTION_UP &&
-            !saverShowing &&
+        if (!saverShowing &&
             settingsLayer.visibility != View.VISIBLE &&
             ev.x >= screenW * 0.72f &&
             ev.y <= screenH * 0.18f
         ) {
-            ControlCenterDialog.show(
-                this,
-                onOpenLauncherSettings = { openSettings() },
-                onTriggerStandby = { showScreensaver() }
-            )
+            if (ev.action == MotionEvent.ACTION_UP) {
+                ControlCenterDialog.show(
+                    this,
+                    onOpenLauncherSettings = { openSettings() },
+                    onTriggerStandby = { showScreensaver() }
+                )
+            }
             return true
         }
         gestures.onTouchEvent(ev)
