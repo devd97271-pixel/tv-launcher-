@@ -19,6 +19,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import android.view.animation.AnimationUtils
+import android.view.animation.LayoutAnimationController
+import android.view.animation.DecelerateInterpolator
 
 class RecentsActivity : Activity() {
 
@@ -34,7 +37,7 @@ class RecentsActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(12, 16, 26))
+            setBackgroundColor(Color.argb(175, 12, 16, 26))
             setPadding(px(28), px(22), px(28), px(20))
         }
 
@@ -72,7 +75,7 @@ class RecentsActivity : Activity() {
         }
 
         val closeAll = TextView(this).apply {
-            text = "Close All"
+            text = "Clear All"
             textSize = 13f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
@@ -108,40 +111,31 @@ class RecentsActivity : Activity() {
         loadRecents()
     }
 
-    private fun readFromRecentLog(): List<String> {
-        val candidateMethods = listOf("list", "get", "all", "items", "read", "entries")
-        for (name in candidateMethods) {
-            try {
-                val m = RecentLog.javaClass.getMethod(name, Context::class.java)
-                val res = m.invoke(RecentLog, this)
-                if (res is Collection<*>) {
-                    val out = res.mapNotNull { it?.toString()?.trim() }.filter { it.isNotEmpty() }
-                    if (out.isNotEmpty()) return out
-                }
-            } catch (_: Exception) {
-            }
-        }
-        val raw = prefs.getString("recent_log", null)
-            ?: prefs.getString("recents", null)
-            ?: prefs.getString("recent_apps", null)
-            ?: ""
-        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    private fun removeRecentAt(position: Int) {
+        if (position !in recentPkgs.indices) return
+        val pkg = recentPkgs[position]
+        RecentLog.remove(this, pkg)
+        recentPkgs.removeAt(position)
+        recycler.adapter?.notifyItemRemoved(position)
     }
 
     private fun clearAllRecents() {
-        try {
-            RecentLog.javaClass.getMethod("clear", Context::class.java).invoke(RecentLog, this)
-        } catch (_: Exception) {
-        }
-        prefs.edit().remove("recent_log").remove("recents").remove("recent_apps").apply()
+        RecentLog.clear(this)
         recentPkgs.clear()
         recycler.adapter?.notifyDataSetChanged()
     }
 
     private fun loadRecents() {
         recentPkgs.clear()
-        recentPkgs.addAll(readFromRecentLog())
+        recentPkgs.addAll(RecentLog.list(this))
 
+        recycler.layoutAnimation = LayoutAnimationController(
+            android.view.animation.AnimationSet(true).apply {
+                addAnimation(android.view.animation.AlphaAnimation(0f, 1f).apply { duration = 220 })
+                addAnimation(android.view.animation.TranslateAnimation(0f, 0f, px(22).toFloat(), 0f).apply { duration = 260 })
+                interpolator = DecelerateInterpolator()
+            }, 0.08f
+        )
         recycler.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
                 val scale = when (prefs.getInt("recents_card", 1)) {
@@ -181,8 +175,8 @@ class RecentsActivity : Activity() {
                     }
                 }
                 val iv = ImageView(this@RecentsActivity).apply {
-                    scaleType = ImageView.ScaleType.CENTER_INSIDE
-                    setPadding(px(18), px(18), px(18), px(18))
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setPadding(px(8), px(8), px(8), px(8))
                 }
                 card.addView(iv, FrameLayout.LayoutParams(-1, -1))
                 box.addView(label)
@@ -203,15 +197,42 @@ class RecentsActivity : Activity() {
                 } catch (_: Exception) {
                     label.text = pkg
                 }
+                card.setOnFocusChangeListener { view, focused ->
+                    view.animate()
+                        .scaleX(if (focused) 1.08f else 1f)
+                        .scaleY(if (focused) 1.08f else 1f)
+                        .translationZ(if (focused) px(8).toFloat() else 0f)
+                        .setDuration(150)
+                        .start()
+                    view.foreground = if (focused) GradientDrawable().apply {
+                        cornerRadius = px(16).toFloat()
+                        setColor(Color.TRANSPARENT)
+                        setStroke(px(2), Color.WHITE)
+                    } else null
+                }
                 card.setOnClickListener {
                     packageManager.getLaunchIntentForPackage(pkg)?.let {
                         it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         startActivity(it)
                     }
                 }
+                card.setOnLongClickListener {
+                    val pos = holder.bindingAdapterPosition
+                    if (pos != RecyclerView.NO_POSITION) removeRecentAt(pos)
+                    true
+                }
+                card.setOnKeyListener { _, keyCode, event ->
+                    if (event.action == android.view.KeyEvent.ACTION_DOWN &&
+                        keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP) {
+                        val pos = holder.bindingAdapterPosition
+                        if (pos != RecyclerView.NO_POSITION) removeRecentAt(pos)
+                        true
+                    } else false
+                }
             }
 
             override fun getItemCount(): Int = recentPkgs.size
         }
+        recycler.scheduleLayoutAnimation()
     }
 }
