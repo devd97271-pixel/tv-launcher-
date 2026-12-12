@@ -201,7 +201,8 @@ object ControlCenterDialog {
     fun show(
         act: Activity,
         onOpenLauncherSettings: (() -> Unit)? = null,
-        onTriggerStandby: (() -> Unit)? = null
+        onTriggerStandby: (() -> Unit)? = null,
+        backgroundBlur: Bitmap? = null
     ) {
         val dialog = Dialog(act, android.R.style.Theme_Translucent_NoTitleBar)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -211,6 +212,19 @@ object ControlCenterDialog {
             isClickable = true
             setOnClickListener { dialog.dismiss() }
         }
+        if (backgroundBlur != null) {
+            val blurred = ImageView(act).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setImageBitmap(backgroundBlur)
+                isClickable = false
+            }
+            root.addView(blurred, FrameLayout.LayoutParams(-1, -1))
+            val shade = View(act).apply {
+                setBackgroundColor(Color.argb(85, 0, 0, 0))
+                isClickable = false
+            }
+            root.addView(shade, FrameLayout.LayoutParams(-1, -1))
+        }
 
         val panel = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
@@ -218,7 +232,7 @@ object ControlCenterDialog {
             setOnClickListener { }
             background = GradientDrawable().apply {
                 cornerRadius = act.px(24).toFloat()
-                setColor(Color.argb(195, 24, 28, 38))
+                setColor(Color.argb(178, 24, 28, 38))
                 setStroke(act.px(1), Color.argb(130, 255, 255, 255))
             }
             setPadding(act.px(16), act.px(14), act.px(16), act.px(16))
@@ -495,7 +509,9 @@ object ControlCenterDialog {
 
         panel.addView(bottomRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        val panelW = (act.resources.displayMetrics.widthPixels * 0.35f).toInt().coerceIn(act.px(310), act.px(370))
+        // Compact right-side glass panel, matching the supplied TV control-centre reference.
+        val panelW = (act.resources.displayMetrics.widthPixels * 0.235f)
+            .toInt().coerceIn(act.px(310), act.px(370))
         root.addView(panel, FrameLayout.LayoutParams(panelW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL).apply {
             marginEnd = act.px(24)
         })
