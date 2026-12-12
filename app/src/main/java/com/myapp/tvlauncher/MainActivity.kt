@@ -42,6 +42,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextClock
 import android.widget.TextView
+import android.widget.VideoView
+import android.media.MediaPlayer
 import android.widget.Toast
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -93,6 +95,7 @@ class MainActivity : Activity() {
         const val REQ_ICON = 1
         const val REQ_WALL = 2
         const val REQ_SAVER = 3
+        const val REQ_VIDEO_WALL = 4
         const val MAX_FAVS = 6
         const val DEFAULT_STYLE = 4
     }
@@ -101,6 +104,7 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var bar: TopBarHandle
     private lateinit var wallpaperView: ImageView
+    private lateinit var videoWallpaperView: VideoView
     private lateinit var blurView: ImageView
     private lateinit var allBg: ImageView
     private lateinit var glassTint: View
@@ -122,6 +126,7 @@ class MainActivity : Activity() {
     private val pageStack = ArrayList<SPage>()
     private var allItems: List<AppItem> = emptyList()
     private var wallBmp: Bitmap? = null
+    private var blurredWallpaper: Bitmap? = null
     private var lastSig = ""
     private var pendingIconPkg: String? = null
     private var dialogs = 0
@@ -214,6 +219,13 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (::videoWallpaperView.isInitialized && !prefs.getString("video_wallpaper_uri", null).isNullOrBlank()) {
+            videoWallpaperView.post {
+                if (videoWallpaperView.visibility == View.VISIBLE && !videoWallpaperView.isPlaying) {
+                    try { videoWallpaperView.start() } catch (_: Exception) { }
+                }
+            }
+        }
         resumed = true
         refresh(false)
         if (prefs.getBoolean("style_dirty", false)) {
@@ -227,6 +239,9 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        if (::videoWallpaperView.isInitialized && videoWallpaperView.isPlaying) {
+            videoWallpaperView.pause()
+        }
         super.onPause()
         resumed = false
         handler.removeCallbacks(idleRunnable)
@@ -259,7 +274,8 @@ class MainActivity : Activity() {
                 ControlCenterDialog.show(
                     this,
                     onOpenLauncherSettings = { openSettings() },
-                    onTriggerStandby = { showScreensaver() }
+                    onTriggerStandby = { showScreensaver() },
+                    backgroundBlur = blurredWallpaper
                 )
             }
             return true
@@ -311,6 +327,11 @@ class MainActivity : Activity() {
         wallpaperView = ImageView(this)
         wallpaperView.scaleType = ImageView.ScaleType.CENTER_CROP
         root.addView(wallpaperView, FrameLayout.LayoutParams(-1, -1))
+
+        // Video wallpaper sits above the still image and below all launcher UI.
+        videoWallpaperView = VideoView(this)
+        videoWallpaperView.visibility = View.GONE
+        root.addView(videoWallpaperView, FrameLayout.LayoutParams(-1, -1))
 
         val dim = View(this)
         dim.background = GradientDrawable(
@@ -807,7 +828,8 @@ class MainActivity : Activity() {
             ControlCenterDialog.show(
                 this,
                 onOpenLauncherSettings = { openSettings() },
-                onTriggerStandby = { showScreensaver() }
+                onTriggerStandby = { showScreensaver() },
+                backgroundBlur = blurredWallpaper
             )
             return true
         }
@@ -1445,7 +1467,8 @@ class MainActivity : Activity() {
                     ControlCenterDialog.show(
                         this,
                         onOpenLauncherSettings = { openSettings() },
-                        onTriggerStandby = { showScreensaver() }
+                        onTriggerStandby = { showScreensaver() },
+                        backgroundBlur = blurredWallpaper
                     )
                 }),
             SRow("Wi-Fi", Color.rgb(10, 132, 255),
@@ -1538,12 +1561,20 @@ class MainActivity : Activity() {
     private fun homePage() = SPage("Home Screen", rows = {
         listOf(
             SRow("Wallpaper", Color.rgb(255, 69, 58),
-                value = { if (wallpaperFile() != null) "Custom" else "Default" },
+                value = {
+                    when {
+                        !prefs.getString("video_wallpaper_uri", null).isNullOrBlank() -> "Video"
+                        wallpaperFile() != null -> "Custom image"
+                        else -> "Default"
+                    }
+                },
                 onClick = {
                     showMenu("Wallpaper", listOf(
                         MenuItem("Choose image") { pickImage(REQ_WALL, null) },
+                        MenuItem("Choose video wallpaper") { pickVideoWallpaper() },
                         MenuItem("Remove wallpaper") {
                             File(filesDir, "wallpaper.jpg").delete()
+                            prefs.edit().remove("video_wallpaper_uri").apply()
                             applyWallpaper()
                             refreshSettings()
                         }
@@ -1662,6 +1693,19 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- images
 
+    private fun pickVideoWallpaper() {
+        try {
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "video/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            startActivityForResult(i, REQ_VIDEO_WALL)
+        } catch (_: ActivityNotFoundException) {
+            toast("No video picker is available on this TV")
+        }
+    }
+
     private fun pickImage(req: Int, pkg: String?) {
         pendingIconPkg = pkg
         try {
@@ -1690,6 +1734,23 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK || data == null) return
+        if (requestCode == REQ_VIDEO_WALL) {
+            val videoUri = data.data ?: data.clipData?.getItemAt(0)?.uri
+            if (videoUri == null) {
+                toast("No video selected")
+                return
+            }
+            try {
+                val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                contentResolver.takePersistableUriPermission(videoUri, flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) {
+                // Some document providers issue temporary rather than persistable grants.
+            }
+            prefs.edit().putString("video_wallpaper_uri", videoUri.toString()).apply()
+            applyWallpaper()
+            refreshSettings()
+            return
+        }
         val uris = ArrayList<Uri>()
         val cd = data.clipData
         if (cd != null) {
@@ -1713,6 +1774,7 @@ class MainActivity : Activity() {
                 refreshIcons()
             }
             REQ_WALL -> {
+                prefs.edit().remove("video_wallpaper_uri").apply()
                 val uri = uris[0]
                 val bmp = decode(1920, 1080, Bitmap.Config.RGB_565) { contentResolver.openInputStream(uri) }
                 if (bmp == null) {
@@ -1782,10 +1844,44 @@ class MainActivity : Activity() {
     }
 
     private fun applyWallpaper() {
+        val videoText = prefs.getString("video_wallpaper_uri", null)
+        if (!videoText.isNullOrBlank()) {
+            try {
+                val uri = Uri.parse(videoText)
+                videoWallpaperView.setOnPreparedListener { player: MediaPlayer ->
+                    player.isLooping = true
+                    player.setVolume(0f, 0f)
+                    if (!player.isPlaying) player.start()
+                }
+                videoWallpaperView.setOnErrorListener { _, _, _ ->
+                    toast("Video wallpaper could not be played")
+                    videoWallpaperView.visibility = View.GONE
+                    wallpaperView.visibility = View.VISIBLE
+                    true
+                }
+                videoWallpaperView.setVideoURI(uri)
+                videoWallpaperView.visibility = View.VISIBLE
+                wallpaperView.visibility = View.GONE
+                wallBmp = null
+                blurredWallpaper = null
+                // Keep the existing blur layer clear; video decoding stays independent.
+                blurView.setImageDrawable(null)
+                allBg.setImageDrawable(null)
+                bar.setBlur(null)
+                return
+            } catch (_: Exception) {
+                prefs.edit().remove("video_wallpaper_uri").apply()
+            }
+        }
+
+        videoWallpaperView.stopPlayback()
+        videoWallpaperView.visibility = View.GONE
+        wallpaperView.visibility = View.VISIBLE
         val file = wallpaperFile()
         val bmp = if (file != null) decode(1920, 1080, Bitmap.Config.RGB_565) { FileInputStream(file) } else null
         wallBmp = bmp
         if (bmp == null) {
+            blurredWallpaper = null
             wallpaperView.setImageDrawable(null)
             blurView.setImageDrawable(null)
             allBg.setImageDrawable(null)
@@ -1794,6 +1890,7 @@ class MainActivity : Activity() {
         }
         wallpaperView.setImageBitmap(bmp)
         val bl = makeBlur(bmp)
+        blurredWallpaper = bl
         blurView.setImageBitmap(bl)
         allBg.setImageBitmap(bl)
         bar.setBlur(bl)
